@@ -19,13 +19,6 @@ SDL_FPoint cellCenter(const Camera& camera, int width, int32_t cell) {
     return {rect.x, rect.y};
 }
 
-SDL_FRect cityRect(const Camera& camera, int width, int32_t cell) {
-    const auto center = cellCenter(camera, width, cell);
-    // На общем плане знак крупнее клетки. Для клика используем тот же экранный прямоугольник.
-    const float size = std::clamp(std::round(camera.zoom * 1.8f), 18.0f, 48.0f);
-    return {std::round(center.x - size / 2), std::round(center.y - size / 2), size, size};
-}
-
 void appendSegment(std::vector<SDL_Vertex>& out, SDL_FPoint a, SDL_FPoint b, float radius, SDL_FColor color) {
     const float dx = b.x - a.x;
     const float dy = b.y - a.y;
@@ -42,6 +35,13 @@ void appendSegment(std::vector<SDL_Vertex>& out, SDL_FPoint a, SDL_FPoint b, flo
 }
 
 } // namespace
+
+SDL_FRect cityMarkerRect(const Camera& camera, int width, int32_t cell) {
+    const auto center = cellCenter(camera, width, cell);
+    // На общем плане знак крупнее клетки. Для клика используем тот же экранный прямоугольник.
+    const float size = std::clamp(std::round(camera.zoom * 1.8f), 18.0f, 48.0f);
+    return {std::round(center.x - size / 2), std::round(center.y - size / 2), size, size};
+}
 
 void TransportLayer::loadCitySymbol(SDL_Renderer* renderer) {
     const char* base = SDL_GetBasePath();
@@ -62,7 +62,7 @@ void TransportLayer::loadCitySymbol(SDL_Renderer* renderer) {
 int32_t TransportLayer::cityAt(const VisualMap& map, const Camera& camera, SDL_FPoint point) const {
     // При перекрытии значков первым выбирается тот, который нарисован поверх остальных.
     for (auto it = map.cities.rbegin(); it != map.cities.rend(); ++it) {
-        const auto bounds = cityRect(camera, map.terrain.spec.width, *it);
+        const auto bounds = cityMarkerRect(camera, map.terrain.spec.width, *it);
         if (SDL_PointInRectFloat(&point, &bounds)) { return *it; }
     }
     return -1;
@@ -97,7 +97,7 @@ void TransportLayer::draw(SDL_Renderer* renderer, const VisualMap& map, const Ca
     drawRoads(outer * 0.53f, roadNumber == 0 ? kRoadSurface : kFocusedSurface);
 
     for (const int32_t cell : map.cities) {
-        const auto bounds = cityRect(camera, width, cell);
+        const auto bounds = cityMarkerRect(camera, width, cell);
         if (!SDL_HasRectIntersectionFloat(&bounds, &viewport)) { continue; }
         if (city_) {
             SDL_RenderTexture(renderer, city_.get(), nullptr, &bounds);

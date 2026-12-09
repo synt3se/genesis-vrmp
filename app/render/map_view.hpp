@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "render/camera.hpp"
+#include "render/city_labels.hpp"
 #include "render/transport_layer.hpp"
 #include "sdl_ptr.hpp"
 
@@ -31,6 +32,7 @@ namespace genesis {
         const Camera& camera() const { return camera_; }
 
         void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber);
+        void drawCityLabels(const VisualMap* transport, int roadNumber);
 
         int32_t hoveredCell(const VisualMap* transport) const;
         int32_t selectedCell() const { return selectedCell_; }
@@ -48,6 +50,7 @@ namespace genesis {
         bool autoFit_ = true;
         Camera camera_;
         TransportLayer transport_;
+        CityLabels labels_;
         SDL_FPoint mouse_{0.0f, 0.0f};  // в координатах рендерера
         bool mouseInWindow_ = false;
         int32_t selectedCell_ = -1;

@@ -188,6 +188,7 @@ void App::drawUi() {
     if (display_.layer == MapLayer::Resources) {
         resources_.drawMap(mapView_.camera(), viewport);
     }
+    mapView_.drawCityLabels(visibleTransport(), roadNumber_);
     cellTooltip(map_, mapView_.hoveredCell(visibleTransport()));
 }
 

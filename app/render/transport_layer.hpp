@@ -12,6 +12,8 @@ namespace genesis {
 
     struct VisualMap;
 
+    SDL_FRect cityMarkerRect(const Camera& camera, int width, int32_t cell);
+
     class TransportLayer {
     public:
         void loadCitySymbol(SDL_Renderer* renderer);

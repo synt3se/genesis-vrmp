@@ -143,12 +143,18 @@ int32_t MapView::cellAt(SDL_FPoint point, const VisualMap* transport) const {
     if (transport) {
         const int32_t city = transport_.cityAt(*transport, camera_, point);
         if (city >= 0) { return city; }
+        const int32_t label = labels_.cellAt(point);
+        if (label >= 0) { return label; }
     }
     return pickCell(camera_, point, columns_, rows_);
 }
 
 int32_t MapView::hoveredCell(const VisualMap* transport) const {
     return mouseInWindow_ ? cellAt(mouse_, transport) : -1;
+}
+
+void MapView::drawCityLabels(const VisualMap* transport, int roadNumber) {
+    labels_.draw(transport, camera_, viewport_, roadNumber);
 }
 
 void MapView::draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber) {
