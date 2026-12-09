@@ -6,7 +6,7 @@
 
 #include "genesis/world.hpp"
 #include "render/map_view.hpp"
-#include "render/terrain_color.hpp"
+#include "cartography/terrain_painter.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/imgui_layer.hpp"
 
@@ -20,6 +20,7 @@ public:
 
 private:
     bool regenerate();
+    bool paintBackground(const World& world);
     void drawUi();
 
     // Поля уничтожаются в обратном порядке: карта и ImGui раньше рендерера, рендерер раньше окна
@@ -34,6 +35,7 @@ private:
     bool showDemo_ = false;
 
     World world_;
+    TerrainPainter terrainPainter_;
     MapView mapView_;
 };
 

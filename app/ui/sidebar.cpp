@@ -5,6 +5,7 @@
 #include "imgui.h"
 
 #include "genesis/grid.hpp"
+#include "visual_types.hpp"
 
 namespace genesis {
 
@@ -84,7 +85,10 @@ void inspectorSection(const World& world, int32_t selectedCell) {
     const float elevation = world.elevation[static_cast<size_t>(selectedCell)];
     ImGui::Text("клетка (%d, %d)", cellX(selectedCell, w), cellY(selectedCell, w));
     ImGui::Text("высота %.3f", elevation);
-    ImGui::Text("%s", elevation < world.seaLevel ? "вода" : "суша");
+    if (world.biome.size() == world.elevation.size()) {
+        const Biome biome = world.biome[selectedCell];
+        ImGui::Text("Биом: %s", kBiomeNames[static_cast<std::size_t>(biome)]);
+    }
 }
 
 } // namespace genesis

@@ -1,7 +1,10 @@
 #include "app.hpp"
 
+#include <utility>
+
 #include "test_world.hpp"
 #include "ui/sidebar.hpp"
+#include "render/load_terrain_atlas.hpp"
 
 namespace genesis {
 
@@ -31,6 +34,9 @@ bool App::init(uint64_t seed) {
     if (!imgui_.init(window, renderer)) {
         SDL_Log("ImGui backend init failed");
         return false;
+    }
+    if (const auto atlas = loadTerrainAtlas()) {
+        terrainPainter_ = TerrainPainter{*atlas};
     }
     seed_ = seed;
     return regenerate();
@@ -72,17 +78,32 @@ void App::iterate() {
 }
 
 bool App::regenerate() {
-    world_ = makeTestWorld(spec_, seed_);
-    return mapView_.setWorld(renderer_.get(), world_, style_);
+    World next = makeTestWorld(spec_, seed_);
+    if (!paintBackground(next)) { return false; }
+    // Инспектор начинает читать новый мир только после загрузки его карты в SDL.
+    world_ = std::move(next);
+    mapView_.clearSelection();
+    return true;
+}
+
+bool App::paintBackground(const World& world) {
+    const PixelImage image = terrainPainter_.paint(world, style_);
+    return mapView_.setBackground(renderer_.get(), image, world.spec.width, world.spec.height);
 }
 
 void App::drawUi() {
     if (beginSidebar()) {
-        if (generationSection(seed_, spec_)) {
-            regenerate();
-        }
-        if (viewSection(style_, showDemo_)) {
-            mapView_.setWorld(renderer_.get(), world_, style_);
+        const MapStyle previousStyle = style_;
+        const bool worldChanged = generationSection(seed_, spec_);
+        const bool styleChanged = viewSection(style_, showDemo_);
+        if (worldChanged) {
+            if (!regenerate()) {
+                seed_ = world_.seed;
+                spec_ = world_.spec;
+                style_ = previousStyle;
+            }
+        } else if (styleChanged && !paintBackground(world_)) {
+            style_ = previousStyle;
         }
         inspectorSection(world_, mapView_.selectedCell());
     }

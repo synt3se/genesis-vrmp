@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "genesis/world.hpp"
-#include "render/terrain_color.hpp"
+#include "cartography/terrain_color.hpp"
 
 namespace genesis {
 

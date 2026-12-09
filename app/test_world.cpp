@@ -46,6 +46,24 @@ float waterThreshold(std::vector<float> elevation, double fraction) {
     return elevation[k];
 }
 
+Biome previewBiome(float elevation, float seaLevel) {
+    if (elevation < seaLevel) {
+        return Biome::Ocean;
+    }
+
+    // Считаем высоту от берега до вершины. Тогда смена доли воды
+    // не привязывает снег и горы к старому уровню моря.
+    const float altitude = seaLevel < 1.0f
+        ? (elevation - seaLevel) / (1.0f - seaLevel)
+        : 0.0f;
+
+    if (altitude < 0.04f) { return Biome::Beach; }
+    if (altitude >= 0.85f) { return Biome::Snow; }
+    if (altitude >= 0.68f) { return Biome::Mountain; }
+    if (altitude >= 0.50f) { return Biome::Hills; }
+    return Biome::Grassland;
+}
+
 } // namespace
 
 World makeTestWorld(const WorldSpec& spec, uint64_t seed) {
@@ -75,6 +93,10 @@ World makeTestWorld(const WorldSpec& spec, uint64_t seed) {
     }
     normalize(world.elevation);
     world.seaLevel = waterThreshold(world.elevation, world.spec.waterFraction);
+    world.biome.reserve(world.elevation.size());
+    for (const float elevation : world.elevation) {
+        world.biome.push_back(previewBiome(elevation, world.seaLevel));
+    }
     return world;
 }
 
