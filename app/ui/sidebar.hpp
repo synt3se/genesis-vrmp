@@ -17,7 +17,7 @@ namespace genesis {
 
     // Секции возвращают true, если пользователь изменил данные
     bool generationSection(uint64_t& seed, WorldSpec& spec);
-    bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers);
+    bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasResources);
     void snapshotInfo(const World& world);
     void transportSection(const VisualMap& map, int& roadNumber);
     void waterLegend(std::size_t riverSegments, bool isSnapshot);

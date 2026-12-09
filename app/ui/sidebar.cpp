@@ -34,6 +34,10 @@ void cellDetails(const VisualMap& map, int32_t cell) {
         ImGui::Text("Поселение %d", number);
     }
     const auto index = static_cast<std::size_t>(cell);
+    if (map.resource.size() == world.elevation.size()) {
+        const auto kind = static_cast<std::size_t>(map.resource[index]);
+        ImGui::Text("Ресурс: %s", kResourceNames[kind]);
+    }
     const int32_t width = world.spec.width;
     ImGui::Text("клетка (%d, %d)", cellX(cell, width), cellY(cell, width));
     ImGui::Text("высота %.3f", world.elevation[index]);
@@ -79,7 +83,7 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     return changed;
 }
 
-bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers) {
+bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasResources) {
     if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
@@ -95,7 +99,10 @@ bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers) {
     if (ImGui::RadioButton("Вода", display.layer == MapLayer::Water)) {
         display.layer = MapLayer::Water;
     }
-    bool changed = display.layer != previousLayer;
+    if (hasResources && ImGui::RadioButton("Ресурсы", display.layer == MapLayer::Resources)) {
+        display.layer = MapLayer::Resources;
+    }
+    bool changed = backgroundLayer(display.layer) != backgroundLayer(previousLayer);
     if (display.layer == MapLayer::Water && hasRivers) {
         changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
     }

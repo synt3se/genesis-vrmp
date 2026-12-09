@@ -28,6 +28,7 @@ namespace genesis {
         // Область окна под карту, в пикселях рендерера. Пока камеру не двигали,
         // карта вписывается в неё заново при каждом изменении
         void setViewport(const SDL_FRect& area);
+        const Camera& camera() const { return camera_; }
 
         void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber);
 

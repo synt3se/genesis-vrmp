@@ -46,6 +46,9 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
             SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
             return false;
         }
+        if (!snapshot.resource.empty()) {
+            resources_.loadSymbols(renderer);
+        }
         if (!snapshot.cities.empty()) {
             mapView_.loadCitySymbol(renderer);
         }
@@ -102,6 +105,7 @@ bool App::showMap(VisualMap next) {
     if (!paintBackground(next)) { return false; }
     // Снимок и процедурная карта публикуются только после успешной загрузки фона.
     map_ = std::move(next);
+    resources_.setMap(map_);
     roadNumber_ = 0;
     mapView_.clearSelection();
     return true;
@@ -112,6 +116,7 @@ bool App::paintBackground(const VisualMap& map) {
     PixelImage image;
     BiomeLegend legend;
     switch (display_.layer) {
+    case MapLayer::Resources:
     case MapLayer::Terrain:
         image = terrainPainter_.paint(world, display_.style);
         // Образцы биомов берём с грунта до нанесения речных линий.
@@ -130,7 +135,7 @@ bool App::paintBackground(const VisualMap& map) {
     if (!mapView_.setBackground(renderer_.get(), image, world.spec.width, world.spec.height)) {
         return false;
     }
-    if (display_.layer == MapLayer::Terrain) {
+    if (backgroundLayer(display_.layer) == MapLayer::Terrain) {
         biomeLegend_ = legend;
     }
     return true;
@@ -147,7 +152,7 @@ void App::drawUi() {
             snapshotInfo(map_.terrain);
         }
         const bool worldChanged = !isSnapshot_ && generationSection(seed_, spec_);
-        const bool displayChanged = viewSection(display_, showDemo_, !map_.rivers.empty());
+        const bool displayChanged = viewSection(display_, showDemo_, !map_.rivers.empty(), !map_.resource.empty());
         if (worldChanged) {
             if (!regenerate()) {
                 seed_ = map_.terrain.seed;
@@ -160,12 +165,15 @@ void App::drawUi() {
         if (visibleTransport()) {
             transportSection(map_, roadNumber_);
         }
+        if (display_.layer == MapLayer::Resources) {
+            resources_.drawLegend(mapView_.camera());
+        }
         inspectorSection(map_, mapView_.selectedCell());
         if (display_.layer == MapLayer::Terrain) {
             biomeLegend_.draw();
         } else if (display_.layer == MapLayer::Elevation) {
             elevationLegend(map_.terrain.seaLevel);
-        } else {
+        } else if (display_.layer == MapLayer::Water) {
             waterLegend(map_.rivers.size(), isSnapshot_);
         }
     }
@@ -174,8 +182,12 @@ void App::drawUi() {
     int outputWidth = 0;
     int outputHeight = 0;
     SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
-    mapView_.setViewport(SDL_FRect{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
-                                   static_cast<float>(outputHeight)});
+    const SDL_FRect viewport{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
+                             static_cast<float>(outputHeight)};
+    mapView_.setViewport(viewport);
+    if (display_.layer == MapLayer::Resources) {
+        resources_.drawMap(mapView_.camera(), viewport);
+    }
     cellTooltip(map_, mapView_.hoveredCell(visibleTransport()));
 }
 

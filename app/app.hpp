@@ -8,6 +8,7 @@
 #include "map_display.hpp"
 #include "visual_map.hpp"
 #include "render/map_view.hpp"
+#include "render/resource_layer.hpp"
 #include "cartography/terrain_painter.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/biome_legend.hpp"
@@ -45,6 +46,7 @@ private:
     TerrainPainter terrainPainter_;
     MapView mapView_;
     BiomeLegend biomeLegend_;
+    ResourceLayer resources_;
 };
 
 } // namespace genesis
