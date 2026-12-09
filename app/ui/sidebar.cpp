@@ -61,9 +61,12 @@ bool beginSidebar() {
                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
 }
 
+float sidebarWidthInPixels() {
+    return ImGui::GetWindowWidth() * ImGui::GetIO().DisplayFramebufferScale.x;
+}
+
 float endSidebar() {
-    const float width = ImGui::GetWindowWidth() * ImGui::GetIO().DisplayFramebufferScale.x;
-    // End вызывается всегда, даже если Begin вернул false
+    const float width = sidebarWidthInPixels();
     ImGui::End();
     return width;
 }
@@ -107,8 +110,11 @@ bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasRe
         changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
     }
     if (display.layer == MapLayer::Terrain) {
+        const float labelWidth = ImGui::CalcTextSize("рассеянный свет").x + ImGui::GetStyle().ItemInnerSpacing.x;
+        ImGui::PushItemWidth(-labelWidth);
         changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
         changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
+        ImGui::PopItemWidth();
     }
     ImGui::Checkbox("демо ImGui", &showDemo);
     ImGui::TextDisabled("ПКМ: сдвиг, колесо: зум, Home: по центру");

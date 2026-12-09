@@ -11,8 +11,9 @@ namespace genesis {
     struct VisualMap;
 
     // Панель слева на всю высоту окна. Секции рисуются между begin и end, только если begin вернул true.
-    // endSidebar вызывается всегда и возвращает ширину панели в пикселях рендерера
+    // Ширина панели нужна камере до обработки ввода мини-карты в этом же кадре.
     bool beginSidebar();
+    float sidebarWidthInPixels();
     float endSidebar();
 
     // Секции возвращают true, если пользователь изменил данные

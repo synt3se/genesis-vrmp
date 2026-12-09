@@ -147,7 +147,16 @@ const VisualMap* App::visibleTransport() const {
 }
 
 void App::drawUi() {
-    if (beginSidebar()) {
+    const bool sidebarOpen = beginSidebar();
+    const float sidebarWidth = sidebarWidthInPixels();
+
+    int outputWidth = 0;
+    int outputHeight = 0;
+    SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
+    const SDL_FRect viewport{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
+                             static_cast<float>(outputHeight)};
+    mapView_.setViewport(viewport);
+    if (sidebarOpen) {
         const MapDisplay previousDisplay = display_;
         if (isSnapshot_) {
             snapshotInfo(map_.terrain);
@@ -169,6 +178,7 @@ void App::drawUi() {
         if (display_.layer == MapLayer::Resources) {
             resources_.drawLegend(mapView_.camera());
         }
+        mapView_.drawMinimap(map_);
         inspectorSection(map_, mapView_.selectedCell());
         if (display_.layer == MapLayer::Terrain) {
             biomeLegend_.draw();
@@ -178,14 +188,7 @@ void App::drawUi() {
             waterLegend(map_.rivers.size(), isSnapshot_);
         }
     }
-    const float sidebarWidth = endSidebar();
-
-    int outputWidth = 0;
-    int outputHeight = 0;
-    SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
-    const SDL_FRect viewport{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
-                             static_cast<float>(outputHeight)};
-    mapView_.setViewport(viewport);
+    endSidebar();
     if (display_.layer == MapLayer::Resources) {
         resources_.drawMap(mapView_.camera(), viewport);
     }

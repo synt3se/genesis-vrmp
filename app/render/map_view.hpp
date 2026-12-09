@@ -8,6 +8,7 @@
 #include "render/city_labels.hpp"
 #include "render/transport_layer.hpp"
 #include "sdl_ptr.hpp"
+#include "ui/minimap.hpp"
 
 namespace genesis {
 
@@ -36,6 +37,7 @@ namespace genesis {
         const Camera& camera() const { return camera_; }
 
         void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber);
+        void drawMinimap(const VisualMap& map);
         void drawCityLabels(const VisualMap* transport, int roadNumber);
 
         int32_t hoveredCell(const VisualMap* transport) const;
@@ -50,6 +52,7 @@ namespace genesis {
         int32_t columns_ = 0;
         int32_t rows_ = 0;
         TexturePtr texture_;
+        Minimap minimap_;
         SDL_FRect viewport_{0.0f, 0.0f, 0.0f, 0.0f};
         bool autoFit_ = true;
         Camera camera_;

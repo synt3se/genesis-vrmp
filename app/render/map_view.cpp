@@ -60,6 +60,7 @@ bool MapView::setBackground(SDL_Renderer* renderer, const PixelImage& image, int
     if (next) {
         texture_ = std::move(next);
     }
+    minimap_.setBackground(renderer, image, columns, rows);
     // Детализация рисунка может измениться при том же мире. Камера и выбор привязаны к клеткам.
     if (columns != columns_ || rows != rows_) {
         columns_ = columns;
@@ -104,11 +105,13 @@ void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent, 
         autoFit_ = false;
         break;
     }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (event.button.button == SDL_BUTTON_LEFT) {
-            selectedCell_ = cellAt({event.button.x, event.button.y}, transport);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        const SDL_FPoint point{event.button.x, event.button.y};
+        if (event.button.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&point, &viewport_)) {
+            selectedCell_ = cellAt(point, transport);
         }
         break;
+    }
     case SDL_EVENT_KEY_DOWN:
         if (event.key.key == SDLK_HOME) {
             autoFit_ = true;
@@ -151,6 +154,12 @@ int32_t MapView::cellAt(SDL_FPoint point, const VisualMap* transport) const {
 
 int32_t MapView::hoveredCell(const VisualMap* transport) const {
     return mouseInWindow_ ? cellAt(mouse_, transport) : -1;
+}
+
+void MapView::drawMinimap(const VisualMap& map) {
+    if (minimap_.draw(camera_, viewport_, map)) {
+        autoFit_ = false;
+    }
 }
 
 void MapView::drawCityLabels(const VisualMap* transport, int roadNumber) {
