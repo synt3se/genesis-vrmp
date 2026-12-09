@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "render/camera.hpp"
+#include "render/transport_layer.hpp"
 #include "sdl_ptr.hpp"
 
 namespace genesis {
@@ -13,11 +14,13 @@ namespace genesis {
 
     class MapView {
     public:
+        void loadCitySymbol(SDL_Renderer* renderer) { transport_.loadCitySymbol(renderer); }
+
         // Камера измеряет мир в клетках, даже если изображение имеет больше пикселей.
         bool setBackground(SDL_Renderer* renderer, const PixelImage& image, int32_t columns, int32_t rows);
 
         // Событие в координатах окна, как его присылает SDL
-        void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
+        void handleEvent(SDL_Renderer* renderer, const SDL_Event& event, const VisualMap* transport);
 
         // Курсор ушёл на панель интерфейса
         void clearHover() { mouseInWindow_ = false; }
@@ -26,14 +29,15 @@ namespace genesis {
         // карта вписывается в неё заново при каждом изменении
         void setViewport(const SDL_FRect& area);
 
-        void draw(SDL_Renderer* renderer) const;
+        void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber);
 
-        int32_t hoveredCell() const;
+        int32_t hoveredCell(const VisualMap* transport) const;
         int32_t selectedCell() const { return selectedCell_; }
         void clearSelection() { selectedCell_ = -1; }
 
     private:
         void fit();
+        int32_t cellAt(SDL_FPoint point, const VisualMap* transport) const;
         void drawCellOutline(SDL_Renderer* renderer, int32_t cell, SDL_Color color) const;
 
         int32_t columns_ = 0;
@@ -42,6 +46,7 @@ namespace genesis {
         SDL_FRect viewport_{0.0f, 0.0f, 0.0f, 0.0f};
         bool autoFit_ = true;
         Camera camera_;
+        TransportLayer transport_;
         SDL_FPoint mouse_{0.0f, 0.0f};  // в координатах рендерера
         bool mouseInWindow_ = false;
         int32_t selectedCell_ = -1;

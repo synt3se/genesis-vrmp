@@ -46,6 +46,9 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
             SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
             return false;
         }
+        if (!snapshot.cities.empty()) {
+            mapView_.loadCitySymbol(renderer);
+        }
         isSnapshot_ = true;
         display_.layer = MapLayer::Water;
         return showMap(std::move(snapshot));
@@ -73,7 +76,7 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
             return regenerate() ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
         }
     }
-    mapView_.handleEvent(renderer_.get(), event);
+    mapView_.handleEvent(renderer_.get(), event, visibleTransport());
     return SDL_APP_CONTINUE;
 }
 
@@ -84,7 +87,7 @@ void App::iterate() {
     SDL_Renderer* renderer = renderer_.get();
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
     SDL_RenderClear(renderer);
-    mapView_.draw(renderer);
+    mapView_.draw(renderer, visibleTransport(), roadNumber_);
     imgui_.render(renderer);
     SDL_RenderPresent(renderer);
 }
@@ -99,6 +102,7 @@ bool App::showMap(VisualMap next) {
     if (!paintBackground(next)) { return false; }
     // Снимок и процедурная карта публикуются только после успешной загрузки фона.
     map_ = std::move(next);
+    roadNumber_ = 0;
     mapView_.clearSelection();
     return true;
 }
@@ -132,6 +136,10 @@ bool App::paintBackground(const VisualMap& map) {
     return true;
 }
 
+const VisualMap* App::visibleTransport() const {
+    return display_.layer == MapLayer::Terrain ? &map_ : nullptr;
+}
+
 void App::drawUi() {
     if (beginSidebar()) {
         const MapDisplay previousDisplay = display_;
@@ -149,7 +157,10 @@ void App::drawUi() {
         } else if (displayChanged && !paintBackground(map_)) {
             display_ = previousDisplay;
         }
-        inspectorSection(map_.terrain, mapView_.selectedCell());
+        if (visibleTransport()) {
+            transportSection(map_, roadNumber_);
+        }
+        inspectorSection(map_, mapView_.selectedCell());
         if (display_.layer == MapLayer::Terrain) {
             biomeLegend_.draw();
         } else if (display_.layer == MapLayer::Elevation) {
@@ -165,7 +176,7 @@ void App::drawUi() {
     SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
     mapView_.setViewport(SDL_FRect{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
                                    static_cast<float>(outputHeight)});
-    cellTooltip(map_.terrain, mapView_.hoveredCell());
+    cellTooltip(map_, mapView_.hoveredCell(visibleTransport()));
 }
 
 } // namespace genesis

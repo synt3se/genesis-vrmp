@@ -25,6 +25,7 @@ private:
     bool regenerate();
     bool showMap(VisualMap next);
     bool paintBackground(const VisualMap& map);
+    const VisualMap* visibleTransport() const;
     void drawUi();
 
     // Поля уничтожаются в обратном порядке: карта и ImGui раньше рендерера, рендерер раньше окна
@@ -36,6 +37,7 @@ private:
     uint64_t seed_ = 0;
     WorldSpec spec_;
     MapDisplay display_;
+    int roadNumber_ = 0;  // 0 показывает всю сеть
     bool showDemo_ = false;
 
     bool isSnapshot_ = false;

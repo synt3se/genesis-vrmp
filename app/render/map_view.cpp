@@ -71,7 +71,7 @@ bool MapView::setBackground(SDL_Renderer* renderer, const PixelImage& image, int
     return true;
 }
 
-void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent) {
+void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent, const VisualMap* transport) {
     if (!texture_) { return; }
     // Координаты окна и рендерера расходятся при масштабировании экрана
     SDL_Event event = windowEvent;
@@ -106,7 +106,7 @@ void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent) 
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (event.button.button == SDL_BUTTON_LEFT) {
-            selectedCell_ = pickCell(camera_, SDL_FPoint{event.button.x, event.button.y}, columns_, rows_);
+            selectedCell_ = cellAt({event.button.x, event.button.y}, transport);
         }
         break;
     case SDL_EVENT_KEY_DOWN:
@@ -138,22 +138,30 @@ void MapView::fit() {
     }
 }
 
-int32_t MapView::hoveredCell() const {
-    // При увеличении часть карты может лежать под панелью.
-    if (!mouseInWindow_ || !SDL_PointInRectFloat(&mouse_, &viewport_)) {
-        return -1;
+int32_t MapView::cellAt(SDL_FPoint point, const VisualMap* transport) const {
+    if (!SDL_PointInRectFloat(&point, &viewport_)) { return -1; }
+    if (transport) {
+        const int32_t city = transport_.cityAt(*transport, camera_, point);
+        if (city >= 0) { return city; }
     }
-    return pickCell(camera_, mouse_, columns_, rows_);
+    return pickCell(camera_, point, columns_, rows_);
 }
 
-void MapView::draw(SDL_Renderer* renderer) const {
+int32_t MapView::hoveredCell(const VisualMap* transport) const {
+    return mouseInWindow_ ? cellAt(mouse_, transport) : -1;
+}
+
+void MapView::draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber) {
     if (!texture_) { return; }
     const SDL_FRect mapWorld{0.0f, 0.0f, static_cast<float>(columns_), static_cast<float>(rows_)};
     const SDL_FRect mapScreen = worldToScreen(camera_, mapWorld);
     SDL_RenderTexture(renderer, texture_.get(), nullptr, &mapScreen);
 
+    if (transport) {
+        transport_.draw(renderer, *transport, camera_, viewport_, roadNumber);
+    }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    drawCellOutline(renderer, hoveredCell(), kHoverColor);
+    drawCellOutline(renderer, hoveredCell(transport), kHoverColor);
     drawCellOutline(renderer, selectedCell_, kSelectedColor);
 }
 

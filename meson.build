@@ -20,6 +20,7 @@ sdl3_dep = dependency('sdl3', version : '>=3.4.0', required : get_option('gui'))
 
 if sdl3_dep.found()
     subdir('assets/terrain')
+    subdir('assets/map-symbols')
     imgui_inc = include_directories('third_party/imgui', 'third_party/imgui/backends', is_system : true)
     imgui_lib = static_library('imgui',
                                files('third_party/imgui/imgui.cpp', 'third_party/imgui/imgui_demo.cpp',
@@ -37,6 +38,7 @@ if sdl3_dep.found()
                      'app/render/camera.cpp', 'app/render/map_view.cpp', 'app/render/load_terrain_atlas.cpp',
                      'cartography/terrain_painter.cpp', 'cartography/shoreline.cpp', 'cartography/terrain_color.cpp',
                      'cartography/elevation_map.cpp', 'app/render/water_layer.cpp', 'app/visual_map.cpp',
+                     'app/render/transport_layer.cpp',
                      'app/ui/imgui_layer.cpp', 'app/ui/sidebar.cpp', 'app/ui/biome_legend.cpp'),
                include_directories : [core_inc, third_inc, app_inc],
                dependencies : [sdl3_dep, imgui_dep])

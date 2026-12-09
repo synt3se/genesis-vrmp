@@ -1,11 +1,13 @@
 #include "ui/sidebar.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <string>
 
 #include "imgui.h"
 
 #include "genesis/grid.hpp"
-#include "visual_types.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 
@@ -21,7 +23,16 @@ constexpr float kSidebarWidthInFonts = 20.0f;
 constexpr float kSidebarMinWidthInFonts = 14.0f;
 constexpr float kSidebarMaxWidthShare = 0.4f;
 
-void cellDetails(const World& world, int32_t cell) {
+int cityNumber(const VisualMap& map, int32_t cell) {
+    const auto it = std::find(map.cities.begin(), map.cities.end(), cell);
+    return it == map.cities.end() ? 0 : static_cast<int>(it - map.cities.begin()) + 1;
+}
+
+void cellDetails(const VisualMap& map, int32_t cell) {
+    const World& world = map.terrain;
+    if (const int number = cityNumber(map, cell)) {
+        ImGui::Text("Поселение %d", number);
+    }
     const auto index = static_cast<std::size_t>(cell);
     const int32_t width = world.spec.width;
     ImGui::Text("клетка (%d, %d)", cellX(cell, width), cellY(cell, width));
@@ -100,6 +111,40 @@ bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers) {
     return changed;
 }
 
+void transportSection(const VisualMap& map, int& roadNumber) {
+    if (map.roads.empty() && map.cities.empty()) { return; }
+    if (!ImGui::CollapsingHeader("Пути и поселения", ImGuiTreeNodeFlags_DefaultOpen)) { return; }
+    ImGui::Text("Поселений: %zu   Дорог: %zu", map.cities.size(), map.roads.size());
+    if (map.roads.empty()) { return; }
+
+    ImGui::SetNextItemWidth(-1.0f);
+    const auto label = [](int number) -> std::string {
+        return number == 0 ? "Все дороги" : "Дорога " + std::to_string(number);
+    };
+    if (ImGui::BeginCombo("##road", label(roadNumber).c_str())) {
+        for (int i = 0; i <= static_cast<int>(map.roads.size()); ++i) {
+            if (ImGui::Selectable(label(i).c_str(), i == roadNumber)) {
+                roadNumber = i;
+            }
+            if (i == roadNumber) { ImGui::SetItemDefaultFocus(); }
+        }
+        ImGui::EndCombo();
+    }
+    if (roadNumber == 0) { return; }
+    const auto& road = map.roads[roadNumber - 1];
+    // Снимок хранит клетки концов. Связь с поселением показываем только при совпадении клетки.
+    const int start = cityNumber(map, road.front());
+    const int end = cityNumber(map, road.back());
+    if (start && end) {
+        ImGui::Text("Поселения %d и %d", start, end);
+    } else {
+        const int w = map.terrain.spec.width;
+        ImGui::Text("(%d, %d) - (%d, %d)", cellX(road.front(), w), cellY(road.front(), w),
+                    cellX(road.back(), w), cellY(road.back(), w));
+    }
+    ImGui::Text("Клеток в пути: %zu", road.size());
+}
+
 void snapshotInfo(const World& world) {
     ImGui::TextUnformatted("Снимок карты");
     ImGui::Text("Seed %llu  |  %d x %d", static_cast<unsigned long long>(world.seed),
@@ -143,7 +188,7 @@ void elevationLegend(float seaLevel) {
     ImGui::Text("Уровень моря %.3f", seaLevel);
 }
 
-void inspectorSection(const World& world, int32_t selectedCell) {
+void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     if (!ImGui::CollapsingHeader("Инспектор", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
@@ -151,15 +196,15 @@ void inspectorSection(const World& world, int32_t selectedCell) {
         ImGui::TextDisabled("Выбери клетку левой кнопкой");
         return;
     }
-    cellDetails(world, selectedCell);
+    cellDetails(map, selectedCell);
 }
 
-void cellTooltip(const World& world, int32_t hoveredCell) {
+void cellTooltip(const VisualMap& map, int32_t hoveredCell) {
     if (hoveredCell < 0 || ImGui::GetIO().WantCaptureMouse || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
         return;
     }
     if (ImGui::BeginTooltip()) {
-        cellDetails(world, hoveredCell);
+        cellDetails(map, hoveredCell);
         ImGui::EndTooltip();
     }
 }

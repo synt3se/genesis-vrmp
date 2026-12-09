@@ -8,6 +8,8 @@
 
 namespace genesis {
 
+    struct VisualMap;
+
     // Панель слева на всю высоту окна. Секции рисуются между begin и end, только если begin вернул true.
     // endSidebar вызывается всегда и возвращает ширину панели в пикселях рендерера
     bool beginSidebar();
@@ -17,9 +19,10 @@ namespace genesis {
     bool generationSection(uint64_t& seed, WorldSpec& spec);
     bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers);
     void snapshotInfo(const World& world);
+    void transportSection(const VisualMap& map, int& roadNumber);
     void waterLegend(std::size_t riverSegments, bool isSnapshot);
     void elevationLegend(float seaLevel);
-    void inspectorSection(const World& world, int32_t selectedCell);
-    void cellTooltip(const World& world, int32_t hoveredCell);
+    void inspectorSection(const VisualMap& map, int32_t selectedCell);
+    void cellTooltip(const VisualMap& map, int32_t hoveredCell);
 
 } // namespace genesis
