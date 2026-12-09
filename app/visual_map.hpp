@@ -16,7 +16,6 @@ namespace genesis {
 
     struct VisualMap {
         World terrain;
-        std::vector<Biome> biome;
         std::vector<float> depths;
         std::vector<Resource> resource;
         std::vector<int32_t> cities;
@@ -25,6 +24,5 @@ namespace genesis {
     };
 
     bool loadDemoMap(const char* path, VisualMap& target);
-    VisualMap previewTerrain(World terrain);
 
 } // namespace genesis

@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "cartography/elevation_map.hpp"
+#include "render/water_layer.hpp"
 #include "test_world.hpp"
 #include "ui/sidebar.hpp"
 #include "render/load_terrain_atlas.hpp"
@@ -17,7 +18,7 @@ constexpr SDL_Color kBackground{20, 24, 28, SDL_ALPHA_OPAQUE};
 
 } // namespace
 
-bool App::init(uint64_t seed) {
+bool App::init(uint64_t seed, const char* snapshotPath) {
     // Окно задаётся в логических единицах, поэтому размер домножается на масштаб экрана
     const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     SDL_Window* window = nullptr;
@@ -39,6 +40,16 @@ bool App::init(uint64_t seed) {
     if (const auto atlas = loadTerrainAtlas()) {
         terrainPainter_ = TerrainPainter{*atlas};
     }
+    if (snapshotPath != nullptr) {
+        VisualMap snapshot;
+        if (!loadDemoMap(snapshotPath, snapshot)) {
+            SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
+            return false;
+        }
+        isSnapshot_ = true;
+        display_.layer = MapLayer::Water;
+        return showMap(std::move(snapshot));
+    }
     seed_ = seed;
     return regenerate();
 }
@@ -57,7 +68,7 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
         if (event.key.key == SDLK_ESCAPE) {
             return SDL_APP_SUCCESS;
         }
-        if (event.key.key == SDLK_SPACE) {
+        if (event.key.key == SDLK_SPACE && !isSnapshot_) {
             ++seed_;
             return regenerate() ? SDL_APP_CONTINUE : SDL_APP_FAILURE;
         }
@@ -79,22 +90,44 @@ void App::iterate() {
 }
 
 bool App::regenerate() {
-    World next = makeTestWorld(spec_, seed_);
+    VisualMap next;
+    next.terrain = makeTestWorld(spec_, seed_);
+    return showMap(std::move(next));
+}
+
+bool App::showMap(VisualMap next) {
     if (!paintBackground(next)) { return false; }
-    // Инспектор начинает читать новый мир только после загрузки его карты в SDL.
-    world_ = std::move(next);
+    // Снимок и процедурная карта публикуются только после успешной загрузки фона.
+    map_ = std::move(next);
     mapView_.clearSelection();
     return true;
 }
 
-bool App::paintBackground(const World& world) {
-    const bool terrain = display_.layer == MapLayer::Terrain;
-    const PixelImage image = terrain ? terrainPainter_.paint(world, display_.style) : paintElevation(world);
+bool App::paintBackground(const VisualMap& map) {
+    const World& world = map.terrain;
+    PixelImage image;
+    BiomeLegend legend;
+    switch (display_.layer) {
+    case MapLayer::Terrain:
+        image = terrainPainter_.paint(world, display_.style);
+        // Образцы биомов берём с грунта до нанесения речных линий.
+        legend.update(world, image);
+        paintRivers(image, map, false);
+        break;
+    case MapLayer::Elevation:
+        image = paintElevation(world);
+        break;
+    case MapLayer::Water:
+        image = paintWaterMap(map);
+        paintRivers(image, map, display_.flowArrows);
+        break;
+    }
+
     if (!mapView_.setBackground(renderer_.get(), image, world.spec.width, world.spec.height)) {
         return false;
     }
-    if (terrain) {
-        biomeLegend_.update(world, image);
+    if (display_.layer == MapLayer::Terrain) {
+        biomeLegend_ = legend;
     }
     return true;
 }
@@ -102,22 +135,27 @@ bool App::paintBackground(const World& world) {
 void App::drawUi() {
     if (beginSidebar()) {
         const MapDisplay previousDisplay = display_;
-        const bool worldChanged = generationSection(seed_, spec_);
-        const bool displayChanged = viewSection(display_, showDemo_);
+        if (isSnapshot_) {
+            snapshotInfo(map_.terrain);
+        }
+        const bool worldChanged = !isSnapshot_ && generationSection(seed_, spec_);
+        const bool displayChanged = viewSection(display_, showDemo_, !map_.rivers.empty());
         if (worldChanged) {
             if (!regenerate()) {
-                seed_ = world_.seed;
-                spec_ = world_.spec;
+                seed_ = map_.terrain.seed;
+                spec_ = map_.terrain.spec;
                 display_ = previousDisplay;
             }
-        } else if (displayChanged && !paintBackground(world_)) {
+        } else if (displayChanged && !paintBackground(map_)) {
             display_ = previousDisplay;
         }
-        inspectorSection(world_, mapView_.selectedCell());
+        inspectorSection(map_.terrain, mapView_.selectedCell());
         if (display_.layer == MapLayer::Terrain) {
             biomeLegend_.draw();
+        } else if (display_.layer == MapLayer::Elevation) {
+            elevationLegend(map_.terrain.seaLevel);
         } else {
-            elevationLegend(world_.seaLevel);
+            waterLegend(map_.rivers.size(), isSnapshot_);
         }
     }
     const float sidebarWidth = endSidebar();
@@ -127,7 +165,7 @@ void App::drawUi() {
     SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
     mapView_.setViewport(SDL_FRect{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
                                    static_cast<float>(outputHeight)});
-    cellTooltip(world_, mapView_.hoveredCell());
+    cellTooltip(map_.terrain, mapView_.hoveredCell());
 }
 
 } // namespace genesis

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "genesis/world.hpp"
@@ -14,7 +15,9 @@ namespace genesis {
 
     // Секции возвращают true, если пользователь изменил данные
     bool generationSection(uint64_t& seed, WorldSpec& spec);
-    bool viewSection(MapDisplay& display, bool& showDemo);
+    bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers);
+    void snapshotInfo(const World& world);
+    void waterLegend(std::size_t riverSegments, bool isSnapshot);
     void elevationLegend(float seaLevel);
     void inspectorSection(const World& world, int32_t selectedCell);
     void cellTooltip(const World& world, int32_t hoveredCell);

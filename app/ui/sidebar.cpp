@@ -68,7 +68,7 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     return changed;
 }
 
-bool viewSection(MapDisplay& display, bool& showDemo) {
+bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers) {
     if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
@@ -80,7 +80,14 @@ bool viewSection(MapDisplay& display, bool& showDemo) {
     if (ImGui::RadioButton("Высоты", display.layer == MapLayer::Elevation)) {
         display.layer = MapLayer::Elevation;
     }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Вода", display.layer == MapLayer::Water)) {
+        display.layer = MapLayer::Water;
+    }
     bool changed = display.layer != previousLayer;
+    if (display.layer == MapLayer::Water && hasRivers) {
+        changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
+    }
     if (display.layer == MapLayer::Terrain) {
         changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
         changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
@@ -91,6 +98,26 @@ bool viewSection(MapDisplay& display, bool& showDemo) {
         ImGui::ShowDemoWindow(&showDemo);
     }
     return changed;
+}
+
+void snapshotInfo(const World& world) {
+    ImGui::TextUnformatted("Снимок карты");
+    ImGui::Text("Seed %llu  |  %d x %d", static_cast<unsigned long long>(world.seed),
+                world.spec.width, world.spec.height);
+}
+
+void waterLegend(std::size_t riverSegments, bool isSnapshot) {
+    if (!ImGui::CollapsingHeader("Вода на карте", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::TextUnformatted("Синим — море, бирюзовым — озёра.");
+    ImGui::TextUnformatted("Чем темнее вода, тем глубже.");
+    if (isSnapshot) {
+        ImGui::TextUnformatted("Голубые линии — реки.");
+        ImGui::Text("Речных отрезков: %zu", riverSegments);
+    } else {
+        ImGui::TextWrapped("В этой карте нет данных о руслах.");
+    }
 }
 
 void elevationLegend(float seaLevel) {

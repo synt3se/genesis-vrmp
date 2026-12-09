@@ -42,7 +42,17 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
         return SDL_APP_FAILURE;
     }
     auto app = std::make_unique<genesis::App>();
-    if (!app->init(seedFromArgs(argc, argv))) {
+    const char* snapshotPath = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--map") {
+            if (++i == argc) {
+                SDL_Log("--map requires a snapshot path");
+                return SDL_APP_FAILURE;
+            }
+            snapshotPath = argv[i];
+        }
+    }
+    if (!app->init(seedFromArgs(argc, argv), snapshotPath)) {
         return SDL_APP_FAILURE;
     }
     // Владение переходит к SDL и возвращается в SDL_AppQuit

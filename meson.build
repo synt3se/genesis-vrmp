@@ -36,7 +36,7 @@ if sdl3_dep.found()
                files('app/main.cpp', 'app/app.cpp', 'app/test_world.cpp',
                      'app/render/camera.cpp', 'app/render/map_view.cpp', 'app/render/load_terrain_atlas.cpp',
                      'cartography/terrain_painter.cpp', 'cartography/shoreline.cpp', 'cartography/terrain_color.cpp',
-                     'cartography/elevation_map.cpp',
+                     'cartography/elevation_map.cpp', 'app/render/water_layer.cpp', 'app/visual_map.cpp',
                      'app/ui/imgui_layer.cpp', 'app/ui/sidebar.cpp', 'app/ui/biome_legend.cpp'),
                include_directories : [core_inc, third_inc, app_inc],
                dependencies : [sdl3_dep, imgui_dep])
@@ -45,7 +45,8 @@ if sdl3_dep.found()
     sdl3_headers = sdl3_dep.partial_dependency(compile_args : true, includes : true)
     app_tests = executable('app_tests',
                            files('tests/main.cpp', 'tests/app/camera_test.cpp', 'app/render/camera.cpp',
-                                 'tests/app/elevation_map_test.cpp', 'cartography/elevation_map.cpp'),
+                                 'tests/app/elevation_map_test.cpp', 'cartography/elevation_map.cpp',
+                                 'tests/app/water_layer_test.cpp', 'app/render/water_layer.cpp'),
                            include_directories : [core_inc, third_inc, app_inc],
                            dependencies : sdl3_headers)
     test('app', app_tests)
