@@ -51,7 +51,9 @@ if sdl3_dep.found()
                            files('tests/main.cpp', 'tests/app/camera_test.cpp', 'app/render/camera.cpp',
                                  'tests/app/elevation_map_test.cpp', 'cartography/elevation_map.cpp',
                                  'tests/app/water_layer_test.cpp', 'app/render/water_layer.cpp',
-                                 'tests/app/road_crossings_test.cpp', 'app/render/road_crossings.cpp'),
+                                 'tests/app/road_crossings_test.cpp', 'app/render/road_crossings.cpp',
+                                 'tests/app/biome_transition_test.cpp', 'cartography/terrain_painter.cpp',
+                                 'cartography/terrain_color.cpp', 'cartography/shoreline.cpp'),
                            include_directories : [core_inc, third_inc, app_inc],
                            dependencies : sdl3_headers)
     test('app', app_tests)

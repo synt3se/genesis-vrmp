@@ -18,16 +18,17 @@ constexpr std::array<int, 3> kFoamColor{181, 214, 202};
 struct LandInk {
     TerrainTile tile = TerrainTile::Grassland;
     float shade = 1.0f;
+    bool dry = false;
 };
 
 // Порядок биомов в модели мира и расположение рисунков в PNG могут меняться независимо.
-TerrainTile tileForBiome(Biome biome) {
+TerrainTile tileForBiome(Biome biome, bool alternate) {
     switch (biome) {
     case Biome::Ocean:     return TerrainTile::Ocean;
     case Biome::Lake:      return TerrainTile::Lake;
     case Biome::Beach:     return TerrainTile::Beach;
-    case Biome::Grassland: return TerrainTile::Grassland;
-    case Biome::Forest:    return TerrainTile::Forest;
+    case Biome::Grassland: return alternate ? TerrainTile::GrasslandVariant : TerrainTile::Grassland;
+    case Biome::Forest:    return alternate ? TerrainTile::ForestVariant : TerrainTile::Forest;
     case Biome::Swamp:     return TerrainTile::Swamp;
     case Biome::Desert:    return TerrainTile::Desert;
     case Biome::Hills:     return TerrainTile::Hills;
@@ -35,6 +36,40 @@ TerrainTile tileForBiome(Biome biome) {
     case Biome::Snow:      return TerrainTile::Snow;
     }
     return TerrainTile::Grassland;
+}
+
+// Два пикселя по каждую сторону шва. В середине клетки цвет полностью принадлежит своему биому.
+constexpr std::array kNeighborWeight{6, 2, 0, 0, 0, 0, 2, 6};
+static_assert(kNeighborWeight.size() == Shoreline::kPixelsPerCell);
+
+std::array<int, 3> groundTint(const TerrainAtlas& atlas, const std::vector<LandInk>& land,
+                              int width, int height, int x, int y, const LandInk& source) {
+    constexpr int size = Shoreline::kPixelsPerCell;
+    const int u = x % size, v = y % size;
+    const int wx = kNeighborWeight[u], wy = kNeighborWeight[v];
+    if (!source.dry || (wx == 0 && wy == 0)) { return {}; }
+
+    const int cx = x / size, cy = y / size;
+    const int nx = wx ? std::clamp(cx + (u < size / 2 ? -1 : 1), 0, width - 1) : cx;
+    const int ny = wy ? std::clamp(cy + (v < size / 2 ? -1 : 1), 0, height - 1) : cy;
+    const auto& a = land[idx(cx, cy, width)];
+    const auto& b = land[idx(nx, cy, width)];
+    const auto& c = land[idx(cx, ny, width)];
+    const auto& d = land[idx(nx, ny, width)];
+    if (!a.dry || !b.dry || !c.dry || !d.dry) { return {}; }
+    if (a.tile == source.tile && b.tile == source.tile && c.tile == source.tile && d.tile == source.tile) {
+        return {};
+    }
+
+    // Смешиваем только средний тон грунта. Деталь из атласа и светотень по-прежнему берём в одной точке.
+    const auto& base = atlas.meanColor(source.tile);
+    std::array<int, 3> tint{};
+    for (int i = 0; i < 3; ++i) {
+        const int top = (16 - wx) * atlas.meanColor(a.tile)[i] + wx * atlas.meanColor(b.tile)[i];
+        const int bottom = (16 - wx) * atlas.meanColor(c.tile)[i] + wx * atlas.meanColor(d.tile)[i];
+        tint[i] = ((16 - wy) * top + wy * bottom + 128) / 256 - base[i];
+    }
+    return tint;
 }
 
 } // namespace
@@ -79,7 +114,14 @@ PixelImage TerrainPainter::paint(const World& world, const MapStyle& style) cons
     for (int32_t cell = 0; cell < count; ++cell) {
         if (hasLandTiles && world.elevation[cell] >= world.seaLevel) {
             // Все пиксели клетки лежат на одном склоне. Нормаль достаточно вычислить один раз.
-            land[cell] = {tileForBiome(world.biome[cell]), terrainShade(world, cell, style)};
+            const Biome biome = world.biome[cell];
+            // Соседние повторы чередуют целые тайлы, поэтому рисунок 32 x 32 не режется между клетками.
+            constexpr int cellsPerTile = kTileSize / Shoreline::kPixelsPerCell;
+            static_assert(kTileSize % Shoreline::kPixelsPerCell == 0);
+            const int column = cellX(cell, width) / cellsPerTile;
+            const int row = cellY(cell, width) / cellsPerTile;
+            land[cell] = {tileForBiome(biome, (column + row) % 2 != 0), terrainShade(world, cell, style),
+                          biome != Biome::Ocean && biome != Biome::Lake};
         } else {
             const Rgb color = terrainColor(world, cell, style);
             cells.pixels[cell] = {color.r, color.g, color.b, 255};
@@ -116,8 +158,9 @@ PixelImage TerrainPainter::paint(const World& world, const MapStyle& style) cons
 
                 // Координаты отсчитываются от края карты, поэтому узор продолжается через границу клеток.
                 pixel = atlas_->color(ink.tile, x % kTileSize, y % kTileSize);
+                const auto tint = groundTint(*atlas_, land, width, height, x, y, ink);
                 for (int channel = 0; channel < 3; ++channel) {
-                    const float lit = pixel[channel] * ink.shade;
+                    const float lit = (pixel[channel] + tint[channel]) * ink.shade;
                     pixel[channel] = static_cast<uint8_t>(std::clamp(lit + 0.5f, 0.0f, 255.0f));
                 }
             }

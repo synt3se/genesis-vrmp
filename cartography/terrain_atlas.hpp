@@ -43,6 +43,7 @@ public:
             std::copy_n(pixels.data() + row * stride, kRowBytes,
                         atlas.pixels_.data() + row * kRowBytes);
         }
+        atlas.measureTileColors();
         return atlas;
     }
 
@@ -57,6 +58,10 @@ public:
         return {rgba[0], rgba[1], rgba[2], rgba[3]};
     }
 
+    const std::array<int, 3>& meanColor(TerrainTile tile) const {
+        return meanColors_[static_cast<std::size_t>(tile)];
+    }
+
 private:
     static constexpr int kColumns = 4;
     static constexpr int kRows = 3;
@@ -67,7 +72,21 @@ private:
 
     TerrainAtlas() : pixels_(kHeight * kRowBytes) {}
 
+    void measureTileColors() {
+        for (std::size_t i = 0; i < meanColors_.size(); ++i) {
+            auto& mean = meanColors_[i];
+            for (int y = 0; y < kTileSize; ++y) {
+                for (int x = 0; x < kTileSize; ++x) {
+                    const auto pixel = color(static_cast<TerrainTile>(i), x, y);
+                    for (int c = 0; c < 3; ++c) { mean[c] += pixel[c]; }
+                }
+            }
+            for (int& c : mean) { c = (c + kTileSize * kTileSize / 2) / (kTileSize * kTileSize); }
+        }
+    }
+
     std::vector<uint8_t> pixels_;
+    std::array<std::array<int, 3>, kColumns * kRows> meanColors_{};
 };
 
 } // namespace genesis
