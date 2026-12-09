@@ -28,6 +28,7 @@ namespace genesis {
 
         void draw(SDL_Renderer* renderer) const;
 
+        int32_t hoveredCell() const;
         int32_t selectedCell() const { return selectedCell_; }
         void clearSelection() { selectedCell_ = -1; }
 

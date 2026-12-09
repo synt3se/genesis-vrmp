@@ -17,5 +17,6 @@ namespace genesis {
     bool viewSection(MapDisplay& display, bool& showDemo);
     void elevationLegend(float seaLevel);
     void inspectorSection(const World& world, int32_t selectedCell);
+    void cellTooltip(const World& world, int32_t hoveredCell);
 
 } // namespace genesis

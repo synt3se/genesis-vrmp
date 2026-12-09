@@ -21,6 +21,16 @@ constexpr float kSidebarWidthInFonts = 20.0f;
 constexpr float kSidebarMinWidthInFonts = 14.0f;
 constexpr float kSidebarMaxWidthShare = 0.4f;
 
+void cellDetails(const World& world, int32_t cell) {
+    const auto index = static_cast<std::size_t>(cell);
+    const int32_t width = world.spec.width;
+    ImGui::Text("клетка (%d, %d)", cellX(cell, width), cellY(cell, width));
+    ImGui::Text("высота %.3f", world.elevation[index]);
+    if (world.biome.size() == world.elevation.size()) {
+        ImGui::Text("Биом: %s", kBiomeNames[static_cast<std::size_t>(world.biome[index])]);
+    }
+}
+
 } // namespace
 
 bool beginSidebar() {
@@ -114,13 +124,16 @@ void inspectorSection(const World& world, int32_t selectedCell) {
         ImGui::TextDisabled("Выбери клетку левой кнопкой");
         return;
     }
-    const int32_t w = world.spec.width;
-    const float elevation = world.elevation[static_cast<size_t>(selectedCell)];
-    ImGui::Text("клетка (%d, %d)", cellX(selectedCell, w), cellY(selectedCell, w));
-    ImGui::Text("высота %.3f", elevation);
-    if (world.biome.size() == world.elevation.size()) {
-        const Biome biome = world.biome[selectedCell];
-        ImGui::Text("Биом: %s", kBiomeNames[static_cast<std::size_t>(biome)]);
+    cellDetails(world, selectedCell);
+}
+
+void cellTooltip(const World& world, int32_t hoveredCell) {
+    if (hoveredCell < 0 || ImGui::GetIO().WantCaptureMouse || ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+        return;
+    }
+    if (ImGui::BeginTooltip()) {
+        cellDetails(world, hoveredCell);
+        ImGui::EndTooltip();
     }
 }
 

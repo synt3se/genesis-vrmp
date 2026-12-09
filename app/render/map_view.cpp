@@ -138,6 +138,14 @@ void MapView::fit() {
     }
 }
 
+int32_t MapView::hoveredCell() const {
+    // При увеличении часть карты может лежать под панелью.
+    if (!mouseInWindow_ || !SDL_PointInRectFloat(&mouse_, &viewport_)) {
+        return -1;
+    }
+    return pickCell(camera_, mouse_, columns_, rows_);
+}
+
 void MapView::draw(SDL_Renderer* renderer) const {
     if (!texture_) { return; }
     const SDL_FRect mapWorld{0.0f, 0.0f, static_cast<float>(columns_), static_cast<float>(rows_)};
@@ -145,9 +153,7 @@ void MapView::draw(SDL_Renderer* renderer) const {
     SDL_RenderTexture(renderer, texture_.get(), nullptr, &mapScreen);
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    if (mouseInWindow_) {
-        drawCellOutline(renderer, pickCell(camera_, mouse_, columns_, rows_), kHoverColor);
-    }
+    drawCellOutline(renderer, hoveredCell(), kHoverColor);
     drawCellOutline(renderer, selectedCell_, kSelectedColor);
 }
 

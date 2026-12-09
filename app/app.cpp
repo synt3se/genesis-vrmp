@@ -127,6 +127,7 @@ void App::drawUi() {
     SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
     mapView_.setViewport(SDL_FRect{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
                                    static_cast<float>(outputHeight)});
+    cellTooltip(world_, mapView_.hoveredCell());
 }
 
 } // namespace genesis
