@@ -39,6 +39,7 @@ if sdl3_dep.found()
                      'cartography/terrain_painter.cpp', 'cartography/shoreline.cpp', 'cartography/terrain_color.cpp',
                      'cartography/elevation_map.cpp', 'app/render/water_layer.cpp', 'app/visual_map.cpp',
                      'app/render/transport_layer.cpp', 'app/render/resource_layer.cpp', 'app/render/city_labels.cpp',
+                     'app/render/road_crossings.cpp',
                      'app/ui/imgui_layer.cpp', 'app/ui/sidebar.cpp', 'app/ui/biome_legend.cpp'),
                include_directories : [core_inc, third_inc, app_inc],
                dependencies : [sdl3_dep, imgui_dep])
@@ -48,7 +49,8 @@ if sdl3_dep.found()
     app_tests = executable('app_tests',
                            files('tests/main.cpp', 'tests/app/camera_test.cpp', 'app/render/camera.cpp',
                                  'tests/app/elevation_map_test.cpp', 'cartography/elevation_map.cpp',
-                                 'tests/app/water_layer_test.cpp', 'app/render/water_layer.cpp'),
+                                 'tests/app/water_layer_test.cpp', 'app/render/water_layer.cpp',
+                                 'tests/app/road_crossings_test.cpp', 'app/render/road_crossings.cpp'),
                            include_directories : [core_inc, third_inc, app_inc],
                            dependencies : sdl3_headers)
     test('app', app_tests)

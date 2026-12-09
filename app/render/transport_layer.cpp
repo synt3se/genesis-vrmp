@@ -14,6 +14,23 @@ constexpr SDL_FColor kRoadEdge{0.25f, 0.16f, 0.12f, 1.0f};
 constexpr SDL_FColor kRoadSurface{0.94f, 0.72f, 0.40f, 1.0f};
 constexpr SDL_FColor kFocusedSurface{1.0f, 0.86f, 0.39f, 1.0f};
 
+TexturePtr loadSymbol(SDL_Renderer* renderer, const char* file) {
+    const char* base = SDL_GetBasePath();
+    if (!base) {
+        SDL_Log("Cannot locate %s: %s", file, SDL_GetError());
+        return {};
+    }
+    const std::string path = std::string(base) + "assets/map-symbols/" + file;
+    const SurfacePtr image(SDL_LoadPNG(path.c_str()));
+    TexturePtr texture(image ? SDL_CreateTextureFromSurface(renderer, image.get()) : nullptr);
+    if (texture) {
+        SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_PIXELART);
+    } else {
+        SDL_Log("Cannot load %s: %s", path.c_str(), SDL_GetError());
+    }
+    return texture;
+}
+
 SDL_FPoint cellCenter(const Camera& camera, int width, int32_t cell) {
     const auto rect = worldToScreen(camera, {cellX(cell, width) + 0.5f, cellY(cell, width) + 0.5f, 0, 0});
     return {rect.x, rect.y};
@@ -44,18 +61,31 @@ SDL_FRect cityMarkerRect(const Camera& camera, int width, int32_t cell) {
 }
 
 void TransportLayer::loadCitySymbol(SDL_Renderer* renderer) {
-    const char* base = SDL_GetBasePath();
-    if (base) {
-        const std::string path = std::string(base) + "assets/map-symbols/city.png";
-        const SurfacePtr sprite(SDL_LoadPNG(path.c_str()));
-        if (sprite) {
-            city_.reset(SDL_CreateTextureFromSurface(renderer, sprite.get()));
-        }
+    city_ = loadSymbol(renderer, "city.png");
+}
+
+void TransportLayer::updateCrossings(SDL_Renderer* renderer, const VisualMap& map) {
+    crossings_ = findRoadCrossings(map);
+    if (!bridge_ && !crossings_.empty()) {
+        bridge_ = loadSymbol(renderer, "bridge.png");
     }
-    if (city_) {
-        SDL_SetTextureScaleMode(city_.get(), SDL_SCALEMODE_PIXELART);
-    } else {
-        SDL_Log("Cannot load city.png: %s", SDL_GetError());
+}
+
+void TransportLayer::drawBridges(SDL_Renderer* renderer, const Camera& camera, const SDL_FRect& viewport,
+                                 int roadNumber, float roadRadius) const {
+    if (!bridge_) { return; }
+    const float length = std::clamp(camera.zoom * 0.9f, 5.0f, 96.0f);
+    const float width = std::clamp(2 * roadRadius + 0.1f * camera.zoom, 4.0f, 20.0f);
+    for (const auto& bridge : crossings_) {
+        if (!bridge.onRoad(roadNumber)) { continue; }
+        const auto center = worldToScreen(camera, {bridge.x, bridge.y, 0, 0});
+        const SDL_FRect deck{center.x - length / 2, center.y - width / 2, length, width};
+        // После поворота настил может задевать край окна, даже если исходный прямоугольник уже снаружи.
+        const float reach = (length + width) / 2;
+        const SDL_FRect bounds{center.x - reach, center.y - reach, 2 * reach, 2 * reach};
+        if (SDL_HasRectIntersectionFloat(&bounds, &viewport)) {
+            SDL_RenderTextureRotated(renderer, bridge_.get(), nullptr, &deck, bridge.angle, nullptr, SDL_FLIP_NONE);
+        }
     }
 }
 
@@ -95,6 +125,7 @@ void TransportLayer::draw(SDL_Renderer* renderer, const VisualMap& map, const Ca
     // Сначала общий тёмный край, затем светлое полотно. На общих участках не видны торцы соседних дорог.
     drawRoads(outer, kRoadEdge);
     drawRoads(outer * 0.53f, roadNumber == 0 ? kRoadSurface : kFocusedSurface);
+    drawBridges(renderer, camera, viewport, roadNumber, outer);
 
     for (const int32_t cell : map.cities) {
         const auto bounds = cityMarkerRect(camera, width, cell);

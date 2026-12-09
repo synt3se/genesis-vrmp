@@ -106,6 +106,7 @@ bool App::showMap(VisualMap next) {
     // Снимок и процедурная карта публикуются только после успешной загрузки фона.
     map_ = std::move(next);
     resources_.setMap(map_);
+    mapView_.updateCrossings(renderer_.get(), map_);
     roadNumber_ = 0;
     mapView_.clearSelection();
     return true;

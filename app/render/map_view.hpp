@@ -17,6 +17,10 @@ namespace genesis {
     public:
         void loadCitySymbol(SDL_Renderer* renderer) { transport_.loadCitySymbol(renderer); }
 
+        void updateCrossings(SDL_Renderer* renderer, const VisualMap& map) {
+            transport_.updateCrossings(renderer, map);
+        }
+
         // Камера измеряет мир в клетках, даже если изображение имеет больше пикселей.
         bool setBackground(SDL_Renderer* renderer, const PixelImage& image, int32_t columns, int32_t rows);
 
