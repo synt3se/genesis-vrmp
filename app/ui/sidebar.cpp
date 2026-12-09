@@ -58,19 +58,52 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     return changed;
 }
 
-bool viewSection(MapStyle& style, bool& showDemo) {
+bool viewSection(MapDisplay& display, bool& showDemo) {
     if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
-    bool changed = false;
-    changed |= ImGui::SliderFloat("рельеф", &style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
-    changed |= ImGui::SliderFloat("рассеянный свет", &style.ambient, 0.0f, 1.0f, "%.2f");
+    const MapLayer previousLayer = display.layer;
+    if (ImGui::RadioButton("Карта", display.layer == MapLayer::Terrain)) {
+        display.layer = MapLayer::Terrain;
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Высоты", display.layer == MapLayer::Elevation)) {
+        display.layer = MapLayer::Elevation;
+    }
+    bool changed = display.layer != previousLayer;
+    if (display.layer == MapLayer::Terrain) {
+        changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
+        changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
+    }
     ImGui::Checkbox("демо ImGui", &showDemo);
     ImGui::TextDisabled("ПКМ: сдвиг, колесо: зум, Home: по центру");
     if (showDemo) {
         ImGui::ShowDemoWindow(&showDemo);
     }
     return changed;
+}
+
+void elevationLegend(float seaLevel) {
+    if (!ImGui::CollapsingHeader("Шкала высоты", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (width <= 0.0f) {
+        return;
+    }
+    ImGui::Dummy(ImVec2(width, ImGui::GetTextLineHeight()));
+    const ImVec2 left = ImGui::GetItemRectMin();
+    const ImVec2 right = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilledMultiColor(left, right, IM_COL32_BLACK, IM_COL32_WHITE, IM_COL32_WHITE, IM_COL32_BLACK);
+    const float seaX = left.x + (right.x - left.x) * seaLevel;
+    draw->AddLine(ImVec2(seaX, left.y), ImVec2(seaX, right.y), IM_COL32(255, 195, 70, 255), 2.0f);
+    ImGui::TextUnformatted("0");
+    ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(right.x - ImGui::CalcTextSize("1").x, ImGui::GetCursorScreenPos().y));
+    ImGui::TextUnformatted("1");
+    ImGui::Text("Уровень моря %.3f", seaLevel);
 }
 
 void inspectorSection(const World& world, int32_t selectedCell) {

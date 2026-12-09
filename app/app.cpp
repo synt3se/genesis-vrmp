@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "cartography/elevation_map.hpp"
 #include "test_world.hpp"
 #include "ui/sidebar.hpp"
 #include "render/load_terrain_atlas.hpp"
@@ -87,25 +88,37 @@ bool App::regenerate() {
 }
 
 bool App::paintBackground(const World& world) {
-    const PixelImage image = terrainPainter_.paint(world, style_);
-    return mapView_.setBackground(renderer_.get(), image, world.spec.width, world.spec.height);
+    const bool terrain = display_.layer == MapLayer::Terrain;
+    const PixelImage image = terrain ? terrainPainter_.paint(world, display_.style) : paintElevation(world);
+    if (!mapView_.setBackground(renderer_.get(), image, world.spec.width, world.spec.height)) {
+        return false;
+    }
+    if (terrain) {
+        biomeLegend_.update(world, image);
+    }
+    return true;
 }
 
 void App::drawUi() {
     if (beginSidebar()) {
-        const MapStyle previousStyle = style_;
+        const MapDisplay previousDisplay = display_;
         const bool worldChanged = generationSection(seed_, spec_);
-        const bool styleChanged = viewSection(style_, showDemo_);
+        const bool displayChanged = viewSection(display_, showDemo_);
         if (worldChanged) {
             if (!regenerate()) {
                 seed_ = world_.seed;
                 spec_ = world_.spec;
-                style_ = previousStyle;
+                display_ = previousDisplay;
             }
-        } else if (styleChanged && !paintBackground(world_)) {
-            style_ = previousStyle;
+        } else if (displayChanged && !paintBackground(world_)) {
+            display_ = previousDisplay;
         }
         inspectorSection(world_, mapView_.selectedCell());
+        if (display_.layer == MapLayer::Terrain) {
+            biomeLegend_.draw();
+        } else {
+            elevationLegend(world_.seaLevel);
+        }
     }
     const float sidebarWidth = endSidebar();
 

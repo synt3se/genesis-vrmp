@@ -5,9 +5,11 @@
 #include <cstdint>
 
 #include "genesis/world.hpp"
+#include "map_display.hpp"
 #include "render/map_view.hpp"
 #include "cartography/terrain_painter.hpp"
 #include "sdl_ptr.hpp"
+#include "ui/biome_legend.hpp"
 #include "ui/imgui_layer.hpp"
 
 namespace genesis {
@@ -31,12 +33,13 @@ private:
     // Параметры правит интерфейс; мир пересоздаётся из них в regenerate
     uint64_t seed_ = 0;
     WorldSpec spec_;
-    MapStyle style_;
+    MapDisplay display_;
     bool showDemo_ = false;
 
     World world_;
     TerrainPainter terrainPainter_;
     MapView mapView_;
+    BiomeLegend biomeLegend_;
 };
 
 } // namespace genesis
