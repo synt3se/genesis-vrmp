@@ -11,6 +11,3 @@
 /.vscode/
 /.cache/
 __pycache__/
-
-# Раскладка окон ImGui, у каждого своя
-imgui.ini

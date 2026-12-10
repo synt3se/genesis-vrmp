@@ -10,13 +10,13 @@ if cpp.get_argument_syntax() != 'gcc'
 endif
 add_project_arguments('-ffp-contract=off', '-fno-fast-math', language : 'cpp')
 
-core_inc = include_directories('core/include')
 # is_system: предупреждения из чужих заголовков не смешиваются с нашими
 third_inc = include_directories('third_party', is_system : true)
-app_inc = include_directories('app')
 
-# Без SDL3 собираются только ядро и тесты
+subdir('libgenesis')
 sdl3_dep = dependency('sdl3', version : '>=3.4.0', required : get_option('gui'))
+
+subdir('app')
 
 if sdl3_dep.found()
     subdir('assets/terrain')
@@ -33,28 +33,22 @@ if sdl3_dep.found()
                                override_options : ['warning_level=0'])
     imgui_dep = declare_dependency(link_with : imgui_lib, include_directories : imgui_inc)
 
-    executable('genesis',
-               files('app/main.cpp', 'app/app.cpp', 'app/test_world.cpp',
-                     'app/render/camera.cpp', 'app/render/map_view.cpp', 'app/render/load_terrain_atlas.cpp',
-                     'cartography/terrain_painter.cpp', 'cartography/shoreline.cpp', 'cartography/terrain_color.cpp',
-                     'cartography/elevation_map.cpp', 'app/render/water_layer.cpp', 'app/visual_map.cpp',
-                     'app/render/transport_layer.cpp', 'app/render/resource_layer.cpp', 'app/render/city_labels.cpp',
-                     'app/render/road_crossings.cpp', 'app/render/decor_layer.cpp',
-                     'app/ui/imgui_layer.cpp', 'app/ui/sidebar.cpp', 'app/ui/biome_legend.cpp',
-                     'app/ui/minimap.cpp'),
-               include_directories : [core_inc, third_inc, app_inc],
-               dependencies : [sdl3_dep, imgui_dep])
-
-    # Камере нужны только типы SDL; без линковки тестам не нужна SDL3.dll
-    sdl3_headers = sdl3_dep.partial_dependency(compile_args : true, includes : true)
-    app_tests = executable('app_tests',
-                           files('tests/main.cpp', 'tests/app/camera_test.cpp', 'app/render/camera.cpp',
-                                 'tests/app/elevation_map_test.cpp', 'cartography/elevation_map.cpp',
-                                 'tests/app/water_layer_test.cpp', 'app/render/water_layer.cpp',
-                                 'tests/app/road_crossings_test.cpp', 'app/render/road_crossings.cpp',
-                                 'tests/app/biome_transition_test.cpp', 'cartography/terrain_painter.cpp',
-                                 'cartography/terrain_color.cpp', 'cartography/shoreline.cpp'),
-                           include_directories : [core_inc, third_inc, app_inc],
-                           dependencies : sdl3_headers)
-    test('app', app_tests)
+    executable('genesis', app_sources,
+               include_directories : app_private_inc,
+               dependencies : [genesis_dep, sdl3_dep, imgui_dep])
 endif
+
+model_tests = executable('model_tests', files('libgenesis/tests/main.cpp', 'libgenesis/tests/road_crossings_test.cpp'),
+                         include_directories : third_inc, dependencies : genesis_dep)
+test('model', model_tests)
+
+app_tests_sources = files('app/tests/main.cpp', 'app/tests/cartography/elevation_map_test.cpp',
+                          'app/tests/render/water_layer_test.cpp', 'app/tests/cartography/biome_transition_test.cpp')
+app_tests_deps = [genesis_dep]
+if sdl3_dep.found()
+    app_tests_sources += files('app/tests/render/camera_test.cpp')
+    app_tests_deps += sdl3_dep.partial_dependency(compile_args : true, includes : true)
+endif
+app_tests = executable('app_tests', app_tests_sources, app_tested_sources,
+                       include_directories : [app_private_inc, third_inc], dependencies : app_tests_deps)
+test('app', app_tests)

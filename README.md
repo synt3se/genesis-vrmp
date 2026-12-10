@@ -4,12 +4,19 @@
 
 ## Building
 
+`libgenesis/` contains the world model, terrain generator, and map snapshot loader. `app/` contains the SDL3 and Dear ImGui interface, map rendering, and input handling.
+
 ```
 meson setup build
 meson compile -C build
 ```
 
-Dependencies:
+To build the model library on its own:
 
-- SDL3
+```
+meson setup build-model -Dgui=disabled
+meson compile -C build-model libgenesis
+```
+
+The GUI requires SDL3 3.4 or newer.
 
