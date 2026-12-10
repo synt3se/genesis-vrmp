@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cmath>
 #include <vector>
 
 #include "cartography/terrain_painter.hpp"
@@ -87,6 +88,75 @@ TEST_CASE("Второй рисунок леса используется в со
     CHECK(red(image, 4, 4) == 192);
     CHECK(red(image, 36, 4) == 64);
     CHECK(red(image, 68, 4) == 192);
+}
+
+TEST_CASE("Освещение внутри одного тайла меняется между центрами клеток") {
+    World world;
+    world.spec.width = 3;
+    world.spec.height = 1;
+    world.seaLevel = 0.1f;
+    world.elevation = {0.2f, 0.2f, 0.9f};
+    world.biome.assign(3, Biome::Grassland);
+    const MapStyle style{};
+    const float left = terrainShade(world, 0, style);
+    const float right = terrainShade(world, 1, style);
+    REQUIRE(std::abs(left - right) > 0.1f);
+    const auto image = TerrainPainter(testAtlas()).paint(world, style);
+    for (int x = 4; x < 12; ++x) {
+        const float fraction = (x - 3.5f) / 8.0f;
+        const int expected = static_cast<int>(64 * std::lerp(left, right, fraction) + 0.5f);
+        CHECK(red(image, x, 3) == expected);
+    }
+    CHECK(red(image, 0, 3) == red(image, 3, 3));
+}
+
+TEST_CASE("Глубина моря интерполируется по обеим осям до выбора цвета") {
+    World world;
+    world.spec.width = 2;
+    world.spec.height = 2;
+    world.seaLevel = 0.5f;
+    world.elevation.assign(4, 0.45f);
+    world.biome.assign(4, Biome::Ocean);
+    const std::vector<float> depths{0, 0, 0, 0.5f};
+    const TerrainPainter painter(testAtlas());
+    const auto image = painter.paint(world, {}, depths);
+    for (int y = 4; y < 12; ++y) {
+        for (int x = 4; x < 12; ++x) {
+            const float depth = (x - 3.5f) * (y - 3.5f) / 64;
+            CHECK(red(image, x, y) == oceanColor(depth).r);
+        }
+    }
+    CHECK(red(painter.paint(world, {}), 8, 8) == oceanColor(0.1f).r);
+}
+
+TEST_CASE("Тень от берега плавно ослабевает внутри морского тайла") {
+    World world;
+    world.spec.width = 3;
+    world.spec.height = 3;
+    world.seaLevel = 0.2f;
+    world.elevation.assign(9, 0.1f);
+    world.biome.assign(9, Biome::Ocean);
+    world.elevation[0] = 0.9f;
+    world.biome[0] = Biome::Hills;
+    const auto image = TerrainPainter(testAtlas()).paint(world, {});
+    CHECK(red(image, 12, 12) < red(image, 15, 12));
+    CHECK(red(image, 15, 12) < red(image, 19, 12));
+}
+
+TEST_CASE("Озёрный тайл получает глубину снимка независимо от высоты дна") {
+    World world;
+    world.spec.width = 1;
+    world.spec.height = 3;
+    world.seaLevel = 0.1f;
+    world.elevation = {0.05f, 0.6f, 0.6f};
+    world.biome.assign(3, Biome::Lake);
+    const std::vector<float> depths{0, 0.05f, 0.18f};
+    const TerrainPainter painter(testAtlas());
+    const auto image = painter.paint(world, {}, depths);
+    CHECK(red(image, 3, 5) > red(image, 3, 8));
+    CHECK(red(image, 3, 8) > red(image, 3, 12));
+    CHECK(red(image, 3, 12) > red(image, 3, 19));
+    CHECK(red(painter.paint(world, {}), 3, 2) == 64);
 }
 
 } // namespace genesis

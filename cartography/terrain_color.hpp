@@ -22,6 +22,9 @@ namespace genesis {
         bool operator==(const MapStyle&) const = default;
     };
 
+    Rgb oceanColor(float relativeDepth);
+    float waterShade(const World& world, int32_t cell, const MapStyle& style);
+
     // Итоговый цвет клетки для режима цветной карты.
     Rgb terrainColor(const World& world, int32_t cell, const MapStyle& style);
 

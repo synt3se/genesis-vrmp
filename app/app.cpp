@@ -118,7 +118,7 @@ bool App::paintBackground(const VisualMap& map) {
     switch (display_.layer) {
     case MapLayer::Resources:
     case MapLayer::Terrain:
-        image = terrainPainter_.paint(world, display_.style);
+        image = terrainPainter_.paint(world, display_.style, map.depths);
         // Образцы биомов берём с грунта до нанесения речных линий.
         legend.update(world, image);
         paintRivers(image, map, false);

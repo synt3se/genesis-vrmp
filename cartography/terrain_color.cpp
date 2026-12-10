@@ -66,6 +66,12 @@ float elevationAt(const World& world, int32_t x, int32_t y) {
     return world.elevation[idx(x, y, world.spec.width)];
 }
 
+} // namespace
+
+Rgb oceanColor(float relativeDepth) {
+    return sampleGradient(kWater, relativeDepth);
+}
+
 float waterShade(const World& world, int32_t cell, const MapStyle& style) {
     const auto x = cellX(cell, world.spec.width);
     const auto y = cellY(cell, world.spec.width);
@@ -88,8 +94,6 @@ float waterShade(const World& world, int32_t cell, const MapStyle& style) {
     }
     return 1.0f;
 }
-
-} // namespace
 
 float terrainShade(const World& world, int32_t cell, const MapStyle& style) {
     const auto x = cellX(cell, world.spec.width);
@@ -119,7 +123,7 @@ Rgb terrainColor(const World& world, int32_t cell, const MapStyle& style) {
     Rgb base{};
     float shade = 1.0f;
     if (height < sea) {
-        base = sampleGradient(kWater, (sea - height) / sea);
+        base = oceanColor((sea - height) / sea);
         shade = waterShade(world, cell, style);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;
