@@ -1,2 +1,2 @@
 option('gui', type : 'feature', value : 'auto',
-       description : 'Собирать приложение и lab (нужен SDL3 >= 3.4)')
+       description : 'Build the Genesis GUI and camera tests (requires SDL3 3.4.0 or newer)')
