@@ -6,6 +6,7 @@
 
 #include "render/camera.hpp"
 #include "render/city_labels.hpp"
+#include "render/decor_layer.hpp"
 #include "render/transport_layer.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/minimap.hpp"
@@ -18,7 +19,8 @@ namespace genesis {
     public:
         void loadCitySymbol(SDL_Renderer* renderer) { transport_.loadCitySymbol(renderer); }
 
-        void updateCrossings(SDL_Renderer* renderer, const VisualMap& map) {
+        void setFeatures(SDL_Renderer* renderer, const VisualMap& map) {
+            decor_.rebuild(renderer, map);
             transport_.updateCrossings(renderer, map);
         }
 
@@ -36,7 +38,8 @@ namespace genesis {
         void setViewport(const SDL_FRect& area);
         const Camera& camera() const { return camera_; }
 
-        void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber);
+        bool hasDecor() const { return decor_.available(); }
+        void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber, bool showDecor);
         void drawMinimap(const VisualMap& map);
         void drawCityLabels(const VisualMap* transport, int roadNumber);
 
@@ -56,6 +59,7 @@ namespace genesis {
         SDL_FRect viewport_{0.0f, 0.0f, 0.0f, 0.0f};
         bool autoFit_ = true;
         Camera camera_;
+        DecorLayer decor_;
         TransportLayer transport_;
         CityLabels labels_;
         SDL_FPoint mouse_{0.0f, 0.0f};  // в координатах рендерера

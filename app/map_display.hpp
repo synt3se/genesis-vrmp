@@ -15,6 +15,7 @@ namespace genesis {
         MapLayer layer = MapLayer::Terrain;
         MapStyle style{};
         bool flowArrows = false;
+        bool showDecor = true;
     };
 
 } // namespace genesis

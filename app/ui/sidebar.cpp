@@ -86,7 +86,7 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     return changed;
 }
 
-bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasResources) {
+bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor) {
     if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
@@ -102,11 +102,11 @@ bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasRe
     if (ImGui::RadioButton("Вода", display.layer == MapLayer::Water)) {
         display.layer = MapLayer::Water;
     }
-    if (hasResources && ImGui::RadioButton("Ресурсы", display.layer == MapLayer::Resources)) {
+    if (!map.resource.empty() && ImGui::RadioButton("Ресурсы", display.layer == MapLayer::Resources)) {
         display.layer = MapLayer::Resources;
     }
     bool changed = backgroundLayer(display.layer) != backgroundLayer(previousLayer);
-    if (display.layer == MapLayer::Water && hasRivers) {
+    if (display.layer == MapLayer::Water && !map.rivers.empty()) {
         changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
     }
     if (display.layer == MapLayer::Terrain) {
@@ -115,12 +115,11 @@ bool viewSection(MapDisplay& display, bool& showDemo, bool hasRivers, bool hasRe
         changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
         changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
         ImGui::PopItemWidth();
+        if (hasDecor) {
+            ImGui::Checkbox("Декор", &display.showDecor);
+        }
     }
-    ImGui::Checkbox("демо ImGui", &showDemo);
     ImGui::TextDisabled("ПКМ: сдвиг, колесо: зум, Home: по центру");
-    if (showDemo) {
-        ImGui::ShowDemoWindow(&showDemo);
-    }
     return changed;
 }
 

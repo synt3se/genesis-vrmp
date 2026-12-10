@@ -166,13 +166,16 @@ void MapView::drawCityLabels(const VisualMap* transport, int roadNumber) {
     labels_.draw(transport, camera_, viewport_, roadNumber);
 }
 
-void MapView::draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber) {
+void MapView::draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber, bool showDecor) {
     if (!texture_) { return; }
     const SDL_FRect mapWorld{0.0f, 0.0f, static_cast<float>(columns_), static_cast<float>(rows_)};
     const SDL_FRect mapScreen = worldToScreen(camera_, mapWorld);
     SDL_RenderTexture(renderer, texture_.get(), nullptr, &mapScreen);
 
     if (transport) {
+        if (showDecor) {
+            decor_.draw(renderer, mapScreen);
+        }
         transport_.draw(renderer, *transport, camera_, viewport_, roadNumber);
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);

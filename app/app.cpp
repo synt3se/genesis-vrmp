@@ -53,7 +53,6 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
             mapView_.loadCitySymbol(renderer);
         }
         isSnapshot_ = true;
-        display_.layer = MapLayer::Water;
         return showMap(std::move(snapshot));
     }
     seed_ = seed;
@@ -90,7 +89,7 @@ void App::iterate() {
     SDL_Renderer* renderer = renderer_.get();
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
     SDL_RenderClear(renderer);
-    mapView_.draw(renderer, visibleTransport(), roadNumber_);
+    mapView_.draw(renderer, visibleTransport(), roadNumber_, display_.showDecor);
     imgui_.render(renderer);
     SDL_RenderPresent(renderer);
 }
@@ -106,7 +105,7 @@ bool App::showMap(VisualMap next) {
     // Снимок и процедурная карта публикуются только после успешной загрузки фона.
     map_ = std::move(next);
     resources_.setMap(map_);
-    mapView_.updateCrossings(renderer_.get(), map_);
+    mapView_.setFeatures(renderer_.get(), map_);
     roadNumber_ = 0;
     mapView_.clearSelection();
     return true;
@@ -162,7 +161,7 @@ void App::drawUi() {
             snapshotInfo(map_.terrain);
         }
         const bool worldChanged = !isSnapshot_ && generationSection(seed_, spec_);
-        const bool displayChanged = viewSection(display_, showDemo_, !map_.rivers.empty(), !map_.resource.empty());
+        const bool displayChanged = viewSection(display_, map_, mapView_.hasDecor());
         if (worldChanged) {
             if (!regenerate()) {
                 seed_ = map_.terrain.seed;

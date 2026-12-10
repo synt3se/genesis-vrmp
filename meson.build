@@ -39,7 +39,7 @@ if sdl3_dep.found()
                      'cartography/terrain_painter.cpp', 'cartography/shoreline.cpp', 'cartography/terrain_color.cpp',
                      'cartography/elevation_map.cpp', 'app/render/water_layer.cpp', 'app/visual_map.cpp',
                      'app/render/transport_layer.cpp', 'app/render/resource_layer.cpp', 'app/render/city_labels.cpp',
-                     'app/render/road_crossings.cpp',
+                     'app/render/road_crossings.cpp', 'app/render/decor_layer.cpp',
                      'app/ui/imgui_layer.cpp', 'app/ui/sidebar.cpp', 'app/ui/biome_legend.cpp',
                      'app/ui/minimap.cpp'),
                include_directories : [core_inc, third_inc, app_inc],

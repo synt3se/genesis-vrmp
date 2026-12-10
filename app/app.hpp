@@ -39,7 +39,6 @@ private:
     WorldSpec spec_;
     MapDisplay display_;
     int roadNumber_ = 0;  // 0 показывает всю сеть
-    bool showDemo_ = false;
 
     bool isSnapshot_ = false;
     VisualMap map_;
