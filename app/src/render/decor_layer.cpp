@@ -112,8 +112,7 @@ std::vector<uint8_t> blockedCells(const VisualMap& map) {
     const World& world = map.terrain;
     std::vector<uint8_t> blocked(world.biome.size());
     for (std::size_t i = 0; i < blocked.size(); ++i) {
-        blocked[i] = world.elevation[i] < world.seaLevel || world.biome[i] == Biome::Ocean ||
-                     world.biome[i] == Biome::Lake;
+        blocked[i] = world.isWater(static_cast<int32_t>(i));
     }
     for (const auto& road : map.roads) {
         for (const auto cell : road) {

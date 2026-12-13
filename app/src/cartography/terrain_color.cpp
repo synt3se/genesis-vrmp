@@ -122,8 +122,9 @@ Rgb terrainColor(const World& world, int32_t cell, const MapStyle& style) {
 
     Rgb base{};
     float shade = 1.0f;
-    if (height < sea) {
-        base = oceanColor((sea - height) / sea);
+    if (world.isWater(cell)) {
+        const float depth = sea > 0.0f ? std::max(0.0f, sea - height) / sea : 0.0f;
+        base = oceanColor(depth);
         shade = waterShade(world, cell, style);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;

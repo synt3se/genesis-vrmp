@@ -137,7 +137,7 @@ PixelImage TerrainPainter::paint(const World& world, const MapStyle& style,
         return {};
     }
 
-    const bool hasBiomes = world.biome.size() == world.elevation.size();
+    const bool hasBiomes = world.hasBiomes();
     PixelImage fallback{width, height, {}};
     if (!textured || !hasBiomes) {
         fallback.pixels.reserve(count);
@@ -151,19 +151,13 @@ PixelImage TerrainPainter::paint(const World& world, const MapStyle& style,
     }
 
     const bool hasDepths = depths.size() == world.elevation.size();
-    const auto isSea = [&](int32_t cell) {
-        if (hasBiomes && world.biome[cell] == Biome::Lake) {
-            return false;
-        }
-        return world.elevation[cell] < world.seaLevel || (hasBiomes && world.biome[cell] == Biome::Ocean);
-    };
     std::vector<LandInk> land(hasBiomes ? count : 0);
     std::vector<Surface> centers(count);
     constexpr int cellsPerTile = kTileSize / Shoreline::kPixelsPerCell;
     static_assert(kTileSize % Shoreline::kPixelsPerCell == 0);
     for (int32_t cell = 0; cell < count; ++cell) {
         auto& surface = centers[cell];
-        if (isSea(cell)) {
+        if (world.isOcean(cell)) {
             const float depth = hasDepths ? depths[cell] : world.seaLevel - world.elevation[cell];
             surface.oceanDepth = world.seaLevel > 0.0f ? std::max(0.0f, depth) / world.seaLevel : 0.0f;
             surface.waterLight = waterShade(world, cell, style);
@@ -200,7 +194,7 @@ PixelImage TerrainPainter::paint(const World& world, const MapStyle& style,
             const Surface surface = blend(row[left], row[right], weight);
             const ShoreSample sample = shore.sample(x, y);
             std::array<uint8_t, 4> pixel{};
-            if (isSea(sample.cell)) {
+            if (world.isOcean(sample.cell)) {
                 // Сначала глубина и тень от берега, затем резкие пиксели волн и пены.
                 const Rgb base = oceanColor(surface.oceanDepth);
                 pixel = {base.r, base.g, base.b, 255};

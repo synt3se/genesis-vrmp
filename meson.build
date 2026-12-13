@@ -23,6 +23,7 @@ if sdl3_dep.found()
 endif
 
 test('model', executable('model_tests', 'libgenesis/tests/main.cpp', 'libgenesis/tests/road_crossings_test.cpp',
+                         'libgenesis/tests/sea_level_test.cpp',
                          include_directories : third_inc, dependencies : genesis_dep))
 test('app', executable('app_tests', app_test_sources, app_tested_sources,
                        include_directories : [app_private_inc, third_inc], dependencies : app_test_deps))

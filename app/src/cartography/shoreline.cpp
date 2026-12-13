@@ -9,21 +9,18 @@ namespace genesis {
 
 Shoreline::Shoreline(const World& world)
     : width_(world.spec.width), height_(world.spec.height), tiles_(world.elevation.size()) {
-    const bool hasBiomes = world.biome.size() == world.elevation.size();
+    const bool hasBiomes = world.hasBiomes();
 
     const auto cellAt = [&](int x, int y) {
         // Продлеваем край карты, чтобы вдоль рамки не появлялся искусственный берег.
         return idx(std::clamp(x, 0, width_ - 1), std::clamp(y, 0, height_ - 1), width_);
-    };
-    const auto isWater = [&](int32_t cell) {
-        return world.elevation[cell] < world.seaLevel;
     };
 
     for (int y = 0; y < height_; ++y) {
         for (int x = 0; x < width_; ++x) {
             const int32_t cell = idx(x, y, width_);
             Tile& tile = tiles_[cell];
-            tile.water = isWater(cell);
+            tile.water = world.isWater(cell);
 
             for (int corner = 0; corner < 4; ++corner) {
                 const int dx = (corner % 2 == 0) ? -1 : 1;
@@ -32,9 +29,9 @@ Shoreline::Shoreline(const World& world)
                 const int32_t sideY = cellAt(x, y + dy);
                 const int32_t diagonal = cellAt(x + dx, y + dy);
 
-                const bool acrossX = isWater(sideX) != tile.water;
-                const bool acrossY = isWater(sideY) != tile.water;
-                const bool acrossDiagonal = isWater(diagonal) != tile.water;
+                const bool acrossX = world.isWater(sideX) != tile.water;
+                const bool acrossY = world.isWater(sideY) != tile.water;
+                const bool acrossDiagonal = world.isWater(diagonal) != tile.water;
 
                 if (acrossX || acrossY || acrossDiagonal) {
                     // У воды форму угла определяет берег, даже если на суше сходятся разные биомы.

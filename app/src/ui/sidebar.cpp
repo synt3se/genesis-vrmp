@@ -16,8 +16,8 @@ namespace {
 
 constexpr int32_t kMinMapSize = 32;
 constexpr int32_t kMaxMapSize = 256;
-constexpr double kMinWaterFraction = 0.05;
-constexpr double kMaxWaterFraction = 0.95;
+constexpr double kMinWaterFraction = 0.0;
+constexpr double kMaxWaterFraction = 1.0;
 
 // Ширина в высотах шрифта, чтобы панель масштабировалась вместе с DPI
 constexpr float kSidebarWidthInFonts = 20.0f;
@@ -79,10 +79,15 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     bool changed = false;
     const uint64_t seedStep = 1;
     changed |= ImGui::InputScalar("seed", ImGuiDataType_U64, &seed, &seedStep);
-    changed |= ImGui::SliderScalar("ширина", ImGuiDataType_S32, &spec.width, &kMinMapSize, &kMaxMapSize);
-    changed |= ImGui::SliderScalar("высота", ImGuiDataType_S32, &spec.height, &kMinMapSize, &kMaxMapSize);
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    changed |= ImGui::SliderScalar("ширина", ImGuiDataType_S32, &spec.width, &kMinMapSize, &kMaxMapSize,
+                                   nullptr, clamp);
+    changed |= ImGui::SliderScalar("высота", ImGuiDataType_S32, &spec.height, &kMinMapSize, &kMaxMapSize,
+                                   nullptr, clamp);
     changed |= ImGui::SliderScalar("доля воды", ImGuiDataType_Double, &spec.waterFraction, &kMinWaterFraction,
-                                   &kMaxWaterFraction, "%.2f");
+                                   &kMaxWaterFraction, "%.2f", clamp);
+    ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
+                          100.0 * spec.waterFraction);
     ImGui::TextDisabled("Пробел: следующий seed");
     return changed;
 }
