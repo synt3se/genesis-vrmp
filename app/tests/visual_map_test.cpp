@@ -5,11 +5,46 @@
 
 #include "genesis/generation.hpp"
 #include "genesis/grid.hpp"
+#include "map_display.hpp"
 #include "render/road_crossings.hpp"
 #include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
+
+TEST_CASE("При обновлении карты меняется только фон зависимых слоёв") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 2};
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(backgroundChanged(MapLayer::Elevation, generator));
+    CHECK_FALSE(VisualMap{generator}.resource.empty());
+
+    request.spec.climate.temperature = 10;
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(backgroundChanged(MapLayer::Temperature, generator));
+    CHECK(backgroundChanged(MapLayer::Moisture, generator));
+    CHECK(backgroundChanged(MapLayer::Terrain, generator));
+    CHECK_FALSE(backgroundChanged(MapLayer::Water, generator));
+    CHECK_FALSE(backgroundChanged(MapLayer::Elevation, generator));
+    CHECK_FALSE(backgroundChanged(MapLayer::Relief, generator));
+
+    request.spec.waterFraction = 0.3;
+    REQUIRE_FALSE(generator.update(request));
+    // У слоя температуры меняются границы моря и озёр.
+    CHECK(backgroundChanged(MapLayer::Temperature, generator));
+    CHECK(backgroundChanged(MapLayer::Water, generator));
+    CHECK_FALSE(backgroundChanged(MapLayer::Elevation, generator));
+
+    request.features.resources = false;
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(VisualMap{generator}.resource.empty());
+    CHECK_FALSE(VisualMap{generator}.cities.empty());
+    CHECK_FALSE(backgroundChanged(MapLayer::Resources, generator));
+    request.features.villages = false;
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(VisualMap{generator}.cities.empty());
+    CHECK_FALSE(backgroundChanged(MapLayer::Terrain, generator));
+}
 
 TEST_CASE("Слой основания использует исходные высоты и сохраняет снег в мире") {
     const auto result = generateWorld({.seed = 42});

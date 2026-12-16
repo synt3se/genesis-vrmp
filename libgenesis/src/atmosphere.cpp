@@ -40,22 +40,27 @@ void applyWind(GridSize size, int32_t wind, const Terrain& terrain, const WaterB
 
 } // namespace
 
-Atmosphere buildAtmosphere(GridSize size, uint64_t seed, const ClimateSettings& settings,
-                           const Terrain& terrain, const WaterBodies& water) {
+std::vector<float> buildTemperature(const Terrain& terrain, float temperature) {
+    std::vector<float> values;
+    values.reserve(terrain.elevation.size());
+    for (const float elevation : terrain.elevation) {
+        values.push_back(temperature - 32.0f * (elevation - .25f));
+    }
+    return values;
+}
+
+std::vector<float> buildPrecipitation(GridSize size, uint64_t seed, const ClimateSettings& settings,
+                                      const Terrain& terrain, const WaterBodies& water) {
     // Округление частоты до тысячных оставляет масштаб 110% на частоте 0.021.
     const int32_t frequency = (2300 + settings.biomeScale / 2) / settings.biomeScale;
-    Atmosphere atmosphere;
-    atmosphere.precipitation = rainNoise(size, seed, frequency / 1000.0f);
-    atmosphere.temperature.resize(size.area());
-    for (int32_t i = 0; i < size.area(); ++i) {
-        const float noise = atmosphere.precipitation[i];
-        atmosphere.precipitation[i] = std::clamp(.58f + .53f * noise, 0.0f, 1.0f);
-        atmosphere.temperature[i] = settings.temperature - 32.0f * (terrain.elevation[i] - .25f);
+    auto precipitation = rainNoise(size, seed, frequency / 1000.0f);
+    for (auto& value : precipitation) {
+        value = std::clamp(.58f + .53f * value, 0.0f, 1.0f);
     }
     if (settings.wind != 0) {
-        applyWind(size, settings.wind, terrain, water, atmosphere.precipitation);
+        applyWind(size, settings.wind, terrain, water, precipitation);
     }
-    return atmosphere;
+    return precipitation;
 }
 
 std::optional<SnowFormed> snowAt(const Atmosphere& atmosphere, int32_t cell) {

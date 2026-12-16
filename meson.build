@@ -23,6 +23,7 @@ if sdl3_dep.found()
 endif
 
 test('model', executable('model_tests', 'libgenesis/tests/main.cpp', 'libgenesis/tests/generation_test.cpp',
+                         'libgenesis/tests/incremental_test.cpp',
                          'libgenesis/tests/sea_level_test.cpp', 'libgenesis/tests/terrain_test.cpp',
                          'libgenesis/tests/hydrology_test.cpp', 'libgenesis/tests/settlements_test.cpp',
                          'libgenesis/tests/trade_test.cpp',

@@ -9,11 +9,14 @@
 namespace genesis {
 
 struct World;
+class WorldGenerator;
 
 // Представление заимствует данные до замены карты в App.
 struct VisualMap {
+    explicit VisualMap(const WorldGenerator& generator);
     explicit VisualMap(const World& world);
     explicit VisualMap(const Snapshot& snapshot);
+    VisualMap(const WorldGenerator&&) = delete;
     VisualMap(const World&&) = delete;
     VisualMap(const Snapshot&&) = delete;
 

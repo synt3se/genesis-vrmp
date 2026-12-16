@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -111,6 +112,10 @@ public:
     [[nodiscard]] GroundRule groundRuleAt(int32_t cell) const;
 
 private:
+    friend class Pipeline;
+    void truncate(std::size_t size);
+    void indexCell(const EventData& data, EventId id);
+
     // Индекс не дублирует решения и остаётся действительным при росте вектора событий.
     struct CellEvents {
         EventId ground = kNoEvent;

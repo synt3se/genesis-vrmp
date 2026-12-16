@@ -13,6 +13,8 @@ struct TerrainSettings {
     double foothillHeight = 0.030;
     double valleyDepth = 0.58;
     bool normalize = false;
+
+    bool operator==(const TerrainSettings&) const = default;
 };
 
 } // namespace genesis

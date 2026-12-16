@@ -49,7 +49,8 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
             SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
             return false;
         }
-        return showMap(std::move(snapshot));
+        source_ = std::move(snapshot);
+        return showMap(true);
     }
     // У процедурной карты более крутые перепады. Сохраняем детали затенённых склонов.
     display_.style = {.reliefExaggeration = 13.0f, .ambient = 0.48f};
@@ -71,8 +72,8 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
             return SDL_APP_SUCCESS;
         }
         if (event.key.key == SDLK_SPACE) {
-            if (const auto* shown = std::get_if<GenerationOutcome>(&source_)) {
-                auto request = shown->request;
+            if (const auto* shown = std::get_if<WorldGenerator>(&source_)) {
+                auto request = shown->request();
                 ++request.seed;
                 regenerate(request);
             }
@@ -98,37 +99,50 @@ void App::iterate() {
 }
 
 VisualMap App::viewOf(const MapSource& source) {
-    if (const auto* shown = std::get_if<GenerationOutcome>(&source)) {
-        return VisualMap{shown->world};
-    }
-    return VisualMap{std::get<Snapshot>(source)};
+    return std::visit([](const auto& map) { return VisualMap{map}; }, source);
 }
 
-bool App::regenerate(const GenerationRequest& request) {
-    auto result = generateWorld(request);
-    if (const auto* error = std::get_if<InputError>(&result)) {
+bool App::regenerate(const GenerationRequest& request, bool displayChanged) {
+    auto& generator = std::get<WorldGenerator>(source_);
+    const auto previous = generator.request();
+    const bool hadMap = generator.world().size.width > 0;
+    if (const auto error = generator.update(request)) {
         error_ = error->field + " — " + error->message;
         SDL_Log("%s", error_.c_str());
         return false;
     }
-    return showMap(std::get<GenerationOutcome>(std::move(result)));
+    if (!showMap(displayChanged)) {
+        // Если загрузка текстуры не удалась, возвращаем модель к видимой карте.
+        if (hadMap) {
+            (void)generator.update(previous);
+        }
+        return false;
+    }
+    if (previous.seed != request.seed) {
+        mapView_.clearSelection();
+    }
+    return true;
 }
 
-bool App::showMap(MapSource next) {
-    if (!paintBackground(viewOf(next))) {
+bool App::showMap(bool displayChanged) {
+    const auto* generator = std::get_if<WorldGenerator>(&source_);
+    const auto map = viewOf(source_);
+    if ((!generator || displayChanged || backgroundChanged(display_.layer, *generator)) &&
+        !paintBackground(map)) {
         error_ = "Не удалось показать карту.";
         return false;
     }
-    // С тем же seed можно проследить одну клетку при изменении климата.
-    // При изменении размера выбор сбрасывает MapView.
-    if (viewOf(next).seed != viewOf(source_).seed) {
-        mapView_.clearSelection();
+    if (display_.layer == MapLayer::Resources && map.resource.empty()) {
+        display_.layer = MapLayer::Terrain;
     }
-    source_ = std::move(next);
-    const auto map = viewOf(source_);
-    resources_.setMap(map);
-    mapView_.setFeatures(renderer_.get(), map);
-    roadNumber_ = 0;
+    if (!generator || generator->changed(GenerationStage::Resources)) {
+        resources_.setMap(map);
+    }
+    if (!generator || generator->changed(GenerationStage::Biomes) ||
+        generator->changed(GenerationStage::Villages)) {
+        mapView_.setFeatures(renderer_.get(), map);
+        roadNumber_ = 0;
+    }
     error_.clear();
     return true;
 }
@@ -178,15 +192,15 @@ void App::drawControls() {
     const MapDisplay previousDisplay = display_;
     bool worldChanged = false;
     GenerationRequest request;
-    if (const auto* shown = std::get_if<GenerationOutcome>(&source_)) {
-        request = shown->request;
-        worldChanged = generationSection(request.seed, request.spec);
+    if (const auto* shown = std::get_if<WorldGenerator>(&source_)) {
+        request = shown->request();
+        worldChanged = generationSection(request);
     } else {
         snapshotInfo(viewOf(source_));
     }
     const bool displayChanged = viewSection(display_, viewOf(source_), mapView_.hasDecor());
     if (worldChanged) {
-        if (!regenerate(request)) {
+        if (!regenerate(request, displayChanged)) {
             display_ = previousDisplay;
         }
     } else if (displayChanged) {
@@ -220,8 +234,10 @@ void App::drawUi() {
     const auto* transport = visibleTransport(map);
     if (sidebarOpen) {
         if (transport) {
-            const auto* shown = std::get_if<GenerationOutcome>(&source_);
-            transportSection(map, roadNumber_, shown ? shown->request.spec.cityCount : 0);
+            const auto* shown = std::get_if<WorldGenerator>(&source_);
+            const int32_t requested = shown && shown->request().features.villages
+                ? shown->request().spec.cityCount : 0;
+            transportSection(map, roadNumber_, requested);
         }
         if (display_.layer == MapLayer::Resources) {
             resources_.drawLegend(mapView_.camera());

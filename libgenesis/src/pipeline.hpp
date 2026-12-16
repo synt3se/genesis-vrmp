@@ -1,13 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
-#include "genesis/world.hpp"
-#include "genesis/world_spec.hpp"
+#include "genesis/generation.hpp"
 
 namespace genesis {
 
-// Ссылки на общие события действительны только в пределах одной попытки.
 struct GenContext {
     const WorldSpec& spec;
     EventId terrain = kNoEvent;
@@ -17,42 +17,45 @@ struct GenContext {
     EventId land = kNoEvent;
 };
 
-class Stage {
-public:
-    virtual ~Stage() = default;
-    virtual void apply(World& draft, GenContext& context) const = 0;
+struct ResourceStage {
+    void apply(World& world, GenContext& context) const;
 };
 
-struct HydrologyStage final : Stage {
-    void apply(World& world, GenContext& context) const override;
+struct SettlementStage {
+    void apply(World& world, GenContext& context) const;
 };
 
-struct ResourceStage final : Stage {
-    void apply(World& world, GenContext& context) const override;
+struct TradeStage {
+    void apply(World& world, GenContext& context) const;
 };
 
-struct SettlementStage final : Stage {
-    void apply(World& world, GenContext& context) const override;
-};
-
-struct TradeStage final : Stage {
-    void apply(World& world, GenContext& context) const override;
-};
-
-struct RoadStage final : Stage {
-    void apply(World& world, GenContext& context) const override;
+struct RoadStage {
+    void apply(World& world, GenContext& context) const;
 };
 
 [[nodiscard]] int32_t oppositeBank(const World& world, int32_t cell, int32_t river);
+void recordRivers(World& world, GenContext& context);
 
-// Одинаковые настройки можно использовать для нескольких независимых попыток.
 class Pipeline {
 public:
-    explicit Pipeline(const WorldSpec& spec) : spec_(spec) {}
-    [[nodiscard]] World run(uint64_t seed) const;
+    Pipeline() { result.request.features = {false, false}; }
+    Pipeline(const Pipeline&) = delete;
+    Pipeline& operator=(const Pipeline&) = delete;
+
+    [[nodiscard]] std::optional<InputError> run(const GenerationRequest& request, bool restart);
+    [[nodiscard]] bool changed(GenerationStage stage) const;
+
+    GenerationOutcome result;
+    std::vector<GenerationStage> changes;
 
 private:
-    WorldSpec spec_;
+    void evaluate(const GenerationRequest& request, bool restart);
+
+    GenContext context_{result.request.spec};
+    std::vector<int32_t> drainageOrder_;
+    std::size_t afterRivers_ = 0;
+    std::size_t afterBiomes_ = 0;
+    std::size_t afterResources_ = 0;
 };
 
 } // namespace genesis

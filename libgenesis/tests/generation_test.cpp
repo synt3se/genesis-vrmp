@@ -4,6 +4,7 @@
 #include <limits>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "doctest.h"
 
@@ -260,6 +261,45 @@ TEST_CASE("Названия и ресурсы используют незави�
     for (int32_t i = 0; i < 100; ++i) {
         CHECK(names.below(7) < 7);
         CHECK(timber.unit() == again.unit());
+    }
+}
+
+TEST_CASE("Поселения и ресурсы можно отключать независимо, сохраняя местность") {
+    WorldSpec spec;
+    const auto full = generatedWorld(spec, 2);
+    REQUIRE_FALSE(full.roads.empty());
+
+    for (const bool settlements : {false, true}) {
+        for (const bool resources : {false, true}) {
+            CAPTURE(settlements);
+            CAPTURE(resources);
+            const auto world = generatedWorld(spec, 2, {.resources = resources, .villages = settlements});
+            CHECK(world.terrain.elevation == full.terrain.elevation);
+            CHECK(world.hydro.channel == full.hydro.channel);
+            CHECK(world.biomes.ground == full.biomes.ground);
+            CHECK(world.cities.size() == (settlements ? full.cities.size() : 0));
+            CHECK(world.settlements.size() == world.cities.size());
+            if (resources) {
+                CHECK(world.resource == full.resource);
+                CHECK(world.patch == full.patch);
+            } else {
+                CHECK(world.resource == std::vector<Resource>(world.size.area(), Resource::None));
+                CHECK(world.patch == std::vector<int32_t>(world.size.area(), -1));
+                for (const auto& village : world.settlements) {
+                    CHECK(village.specialty == Resource::None);
+                    CHECK(village.demand == Resource::None);
+                    const auto& event = world.log.events()[village.event];
+                    CHECK(std::get<SettlementFounded>(event.data).resources == 0.0f);
+                }
+            }
+            if (settlements && resources) {
+                CHECK(world.cities == full.cities);
+                CHECK(world.roads.size() == full.roads.size());
+            } else {
+                CHECK(world.trades.empty());
+                CHECK(world.roads.empty());
+            }
+        }
     }
 }
 

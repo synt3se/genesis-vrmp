@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <sstream>
+#include <utility>
 
 #include "pipeline.hpp"
 
@@ -39,12 +40,66 @@ std::optional<InputError> validate(const WorldSpec& spec) {
 
 } // namespace
 
+std::optional<InputError> Pipeline::run(const GenerationRequest& request, bool restart) {
+    if (auto error = validate(request.spec)) {
+        return error;
+    }
+    evaluate(request, restart);
+    return {};
+}
+
 GenerationResult generateWorld(const GenerationRequest& request) {
-    if (const auto error = validate(request.spec)) {
+    Pipeline pipeline;
+    if (const auto error = pipeline.run(request, true)) {
         return *error;
     }
-    const Pipeline pipeline(request.spec);
-    return GenerationOutcome{request, pipeline.run(request.seed)};
+    return std::move(pipeline.result);
+}
+
+WorldGenerator::WorldGenerator() : pipeline_(std::make_unique<Pipeline>()) {}
+WorldGenerator::~WorldGenerator() = default;
+WorldGenerator::WorldGenerator(WorldGenerator&&) noexcept = default;
+WorldGenerator& WorldGenerator::operator=(WorldGenerator&&) noexcept = default;
+
+std::optional<InputError> WorldGenerator::generate(const GenerationRequest& request) {
+    return pipeline_->run(request, true);
+}
+
+std::optional<InputError> WorldGenerator::update(const GenerationRequest& request) {
+    return pipeline_->run(request, false);
+}
+
+std::optional<InputError> WorldGenerator::generateTerrain(GenerationRequest request) {
+    request.features = {false, false};
+    return update(request);
+}
+
+std::optional<InputError> WorldGenerator::generateResources() {
+    auto next = request();
+    next.features.resources = true;
+    return update(next);
+}
+
+std::optional<InputError> WorldGenerator::generateVillages() {
+    auto next = request();
+    next.features.villages = true;
+    return update(next);
+}
+
+const GenerationRequest& WorldGenerator::request() const {
+    return pipeline_->result.request;
+}
+
+const World& WorldGenerator::world() const {
+    return pipeline_->result.world;
+}
+
+std::span<const GenerationStage> WorldGenerator::changes() const {
+    return pipeline_->changes;
+}
+
+bool WorldGenerator::changed(GenerationStage stage) const {
+    return pipeline_->changed(stage);
 }
 
 } // namespace genesis

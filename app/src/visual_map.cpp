@@ -2,9 +2,15 @@
 
 #include <algorithm>
 
-#include "genesis/world.hpp"
+#include "genesis/generation.hpp"
 
 namespace genesis {
+
+VisualMap::VisualMap(const WorldGenerator& generator) : VisualMap(generator.world()) {
+    if (!generator.request().features.resources) {
+        resource = {};
+    }
+}
 
 VisualMap::VisualMap(const World& world)
     : width(world.size.width), height(world.size.height), seed(world.seed), level(world.water.level()),

@@ -22,14 +22,13 @@ float localRelief(GridSize size, const Terrain& terrain, int32_t x, int32_t y) {
     return high - low;
 }
 
-struct Neighbors {
-    float slope = 0.0f;
+struct Freshwater {
     float influence = 0.0f;
     int32_t source = -1;
 };
 
-Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBodies& water,
-                           const Hydrology& hydro, int32_t cell) {
+Freshwater nearestWater(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                        const Hydrology& hydro, int32_t cell) {
     const float z = terrain.elevation[cell];
     // У реки местная отметка берега, даже когда на карте нет озёр.
     const auto reachesBank = [&](int32_t source) {
@@ -38,25 +37,20 @@ Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBod
         }
         return hydro.isRiver(source) && std::abs(z - terrain.elevation[source]) <= .02f;
     };
-    Neighbors result;
+    Freshwater result;
     if (hydro.isRiver(cell)) {
-        result.source = cell;
-        result.influence = 1.0f;
+        return {1.0f, cell};
     }
     for (const int32_t neighbor : neighbors4(size, cell)) {
         if (neighbor < 0) {
             continue;
         }
-        result.slope = std::max(result.slope, std::abs(z - terrain.elevation[neighbor]));
 
         // Берём ближайший источник. В месте слияния рек бонус не складывается.
-        if (result.influence == 1.0f) {
-            continue;
-        }
         if (reachesBank(neighbor)) {
-            result.influence = 1.0f;
-            result.source = neighbor;
-        } else if (water.at(neighbor) == WaterKind::Dry && result.source == -1) {
+            return {1.0f, neighbor};
+        }
+        if (water.at(neighbor) == WaterKind::Dry && result.source == -1) {
             for (const int32_t other : neighbors4(size, neighbor)) {
                 if (other >= 0 && reachesBank(other)) {
                     result.source = other;
@@ -71,30 +65,55 @@ Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBod
 
 } // namespace
 
-LandConditions inspectLand(GridSize size, const Terrain& terrain, const WaterBodies& water,
-                           const Atmosphere& atmosphere, const Hydrology& hydro) {
-    LandConditions land;
-    land.slope.resize(size.area());
-    land.relief.resize(size.area());
-    land.moisture.resize(size.area());
-    land.freshwaterInfluence.resize(size.area());
-    land.freshwaterSource.assign(size.area(), -1);
+void measureRelief(GridSize size, const Terrain& terrain, const WaterBodies& water, LandConditions& land) {
+    land.slope.assign(size.area(), 0.0f);
+    land.relief.assign(size.area(), 0.0f);
     for (int32_t i = 0; i < size.area(); ++i) {
         if (water.at(i) != WaterKind::Dry) {
             continue;
         }
-        const int32_t x = cellX(i, size.width);
-        const int32_t y = cellY(i, size.width);
-        const auto neighbors = inspectNeighbors(size, terrain, water, hydro, i);
-        land.slope[i] = neighbors.slope;
-        land.relief[i] = localRelief(size, terrain, x, y);
-        land.freshwaterInfluence[i] = neighbors.influence;
-        land.freshwaterSource[i] = neighbors.source;
+        for (const int32_t neighbor : neighbors4(size, i)) {
+            if (neighbor >= 0) {
+                const float delta = std::abs(terrain.elevation[i] - terrain.elevation[neighbor]);
+                land.slope[i] = std::max(land.slope[i], delta);
+            }
+        }
+        land.relief[i] = localRelief(size, terrain, cellX(i, size.width), cellY(i, size.width));
+    }
+}
 
+void locateFreshwater(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                      const Hydrology& hydro, LandConditions& land) {
+    land.freshwaterInfluence.assign(size.area(), 0.0f);
+    land.freshwaterSource.assign(size.area(), -1);
+    for (int32_t i = 0; i < size.area(); ++i) {
+        if (water.at(i) == WaterKind::Dry) {
+            const auto fresh = nearestWater(size, terrain, water, hydro, i);
+            land.freshwaterInfluence[i] = fresh.influence;
+            land.freshwaterSource[i] = fresh.source;
+        }
+    }
+}
+
+void updateMoisture(const WaterBodies& water, const Atmosphere& atmosphere, LandConditions& land) {
+    const auto count = static_cast<int32_t>(atmosphere.temperature.size());
+    land.moisture.assign(count, 0.0f);
+    for (int32_t i = 0; i < count; ++i) {
+        if (water.at(i) != WaterKind::Dry) {
+            continue;
+        }
         const float evaporation = .25f * std::clamp(atmosphere.temperature[i] / 25.0f, 0.0f, 1.0f);
-        const float moisture = atmosphere.precipitation[i] - evaporation + .20f * neighbors.influence;
+        const float moisture = atmosphere.precipitation[i] - evaporation + .20f * land.freshwaterInfluence[i];
         land.moisture[i] = std::clamp(moisture, 0.0f, 1.0f);
     }
+}
+
+LandConditions inspectLand(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                           const Atmosphere& atmosphere, const Hydrology& hydro) {
+    LandConditions land;
+    measureRelief(size, terrain, water, land);
+    locateFreshwater(size, terrain, water, hydro, land);
+    updateMoisture(water, atmosphere, land);
     return land;
 }
 

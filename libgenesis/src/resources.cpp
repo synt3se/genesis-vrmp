@@ -19,7 +19,6 @@ bool accessibleCoast(const World& world, int32_t cell) {
 
 // Один промысел может занимать много клеток. Обход по строкам даёт ему минимальный индекс.
 void groupPatches(World& world) {
-    world.patch.assign(world.size.area(), -1);
     std::vector<int32_t> pending;
     for (int32_t start = 0; start < world.size.area(); ++start) {
         const auto kind = world.resource[start];
@@ -44,11 +43,12 @@ void groupPatches(World& world) {
 } // namespace
 
 void ResourceStage::apply(World& world, GenContext& context) const {
+    world.resource.assign(world.size.area(), Resource::None);
+    world.patch.assign(world.size.area(), -1);
     const auto ore = oreNoise(world.size, world.seed);
     auto fish = stream(world.seed, "fish");
     auto timber = stream(world.seed, "timber");
     auto stone = stream(world.seed, "stone");
-    world.resource.assign(world.size.area(), Resource::None);
     for (int32_t i = 0; i < world.size.area(); ++i) {
         auto& kind = world.resource[i];
         if (world.isWater(i)) {

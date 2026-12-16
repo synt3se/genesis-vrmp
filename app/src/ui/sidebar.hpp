@@ -9,7 +9,7 @@ namespace genesis {
 
 struct MapDisplay;
 struct VisualMap;
-struct WorldSpec;
+struct GenerationRequest;
 
 // Панель слева на всю высоту окна. Секции рисуются между begin и end, только если begin вернул true.
 // Ширина панели нужна камере до обработки ввода мини-карты в этом же кадре.
@@ -18,7 +18,7 @@ float sidebarWidthInPixels();
 void endSidebar();
 
 // true требует пересчета мира или фонового изображения соответственно.
-bool generationSection(uint64_t& seed, WorldSpec& spec);
+bool generationSection(GenerationRequest& request);
 bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);

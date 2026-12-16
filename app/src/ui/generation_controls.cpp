@@ -2,7 +2,7 @@
 
 #include "imgui.h"
 
-#include "genesis/world_spec.hpp"
+#include "genesis/generation.hpp"
 
 namespace genesis {
 namespace {
@@ -54,18 +54,26 @@ bool climateControls(ClimateSettings& climate) {
 
 } // namespace
 
-bool generationSection(uint64_t& seed, WorldSpec& spec) {
+bool generationSection(GenerationRequest& request) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
+    auto& spec = request.spec;
     const uint64_t seedStep = 1;
-    bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &seed, &seedStep);
+    bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
     changed |= slider("ширина", spec.width, limits::side);
     changed |= slider("высота", spec.height, limits::side);
     changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
     ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
                           100.0 * spec.waterFraction);
-    changed |= slider("поселения", spec.cityCount, limits::cityCount);
+    changed |= ImGui::Checkbox("Поселения", &request.features.villages);
+    ImGui::SetItemTooltip("Без поселений дороги и поставки не создаются.");
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Ресурсы", &request.features.resources);
+    ImGui::SetItemTooltip("Без ресурсов деревни остаются без промыслов, поставок и дорог.");
+    ImGui::BeginDisabled(!request.features.villages);
+    changed |= slider("деревень", spec.cityCount, limits::cityCount);
+    ImGui::EndDisabled();
     if (ImGui::TreeNode("Рельеф")) {
         changed |= terrainControls(spec.terrain);
         ImGui::TreePop();
@@ -75,7 +83,7 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
         ImGui::TreePop();
     }
     if (ImGui::SmallButton("Сбросить настройки")) {
-        spec = WorldSpec{};
+        request = {.seed = request.seed};
         changed = true;
     }
     ImGui::SameLine();

@@ -68,11 +68,9 @@ void formRivers(Hydrology& hydro, const Terrain& terrain, const std::vector<int3
 
 } // namespace
 
-Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
-                const Atmosphere& atmosphere) {
-    Hydrology hydro;
+void routeDrainage(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                   Hydrology& hydro, std::vector<int32_t>& order) {
     hydro.downstream.assign(size.area(), 0);
-    hydro.flow.assign(atmosphere.precipitation.begin(), atmosphere.precipitation.end());
 
     // Priority-Flood от выходов. Поднимаем только служебную поверхность, сохраняя площадь озёр.
     using Entry = std::pair<double, int32_t>;
@@ -89,7 +87,7 @@ Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
         }
     }
 
-    std::vector<int32_t> order;
+    order.clear();
     order.reserve(size.area());
     while (!front.empty()) {
         const auto [height, cell] = front.top();
@@ -108,22 +106,38 @@ Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
         }
     }
 
-    // Очередь уже выдала клетки по возрастанию высоты. В обратном порядке притоки приходят первыми.
+    for (const auto cell : order) {
+        if (hydro.downstream[cell] >= 0) {
+            hydro.downstream[cell] = steepestNeighbor(size, cell, surface);
+        }
+    }
+}
+
+void accumulateFlow(const Terrain& terrain, const std::vector<float>& precipitation,
+                    const std::vector<int32_t>& order, Hydrology& hydro) {
+    hydro.flow.assign(precipitation.begin(), precipitation.end());
+    hydro.rivers.clear();
+    // Сохраняем порядок Priority-Flood и при смене осадков. Притоки приходят первыми.
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         const int32_t cell = *it;
-        if (hydro.downstream[cell] < 0) {
-            continue;  // Сухая граница завершает русло, но не передаёт поток дальше.
+        const int32_t next = hydro.downstream[cell];
+        if (next >= 0) {
+            hydro.flow[next] += hydro.flow[cell];
         }
-        const int32_t next = steepestNeighbor(size, cell, surface);
-        hydro.downstream[cell] = next;
-        hydro.flow[next] += hydro.flow[cell];
     }
     formRivers(hydro, terrain, order);
+}
+
+Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                const Atmosphere& atmosphere) {
+    Hydrology hydro;
+    std::vector<int32_t> order;
+    routeDrainage(size, terrain, water, hydro, order);
+    accumulateFlow(terrain, atmosphere.precipitation, order, hydro);
     return hydro;
 }
 
-void HydrologyStage::apply(World& world, GenContext& context) const {
-    world.hydro = drain(world.size, world.terrain, world.water, world.atmosphere);
+void recordRivers(World& world, GenContext& context) {
     context.hydrology = world.log.append(DrainageCalculated{},
                                          {context.terrain, context.water, context.atmosphere});
     // Притоки уже записаны, поэтому по причинам можно дойти от устья до каждого истока.

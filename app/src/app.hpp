@@ -25,11 +25,11 @@ public:
     void iterate();
 
 private:
-    using MapSource = std::variant<Snapshot, GenerationOutcome>;
+    using MapSource = std::variant<WorldGenerator, Snapshot>;
 
     static VisualMap viewOf(const MapSource& source);
-    bool regenerate(const GenerationRequest& request);
-    bool showMap(MapSource next);
+    bool regenerate(const GenerationRequest& request, bool displayChanged = false);
+    bool showMap(bool displayChanged);
     bool paintBackground(const VisualMap& map);
     const VisualMap* visibleTransport(const VisualMap& map) const;
     void drawControls();

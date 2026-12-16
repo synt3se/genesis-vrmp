@@ -1,6 +1,6 @@
 # Genesis
 
-Процедурная генерация местности с поддержкой высотности, водоёмов и деревень. Генерация происходит на основе seed и указанных размера карты, доли воды, числа городов, требований к торговым путям.
+Генератор строит рельеф, водоёмы, климат, реки и биомы по заданному seed. Также генерируются ресурсы и деревни. Торговля и дороги зависят от потребностей деревень и доступных ресурсов.
 
 ## Building
 
@@ -35,6 +35,6 @@ meson test -C build
 
 ## Developing
 
-- `libgenesis/` contains the world model, terrain generator, and map snapshot loader.
-- `app/` contains the SDL3 and Dear ImGui interface, map rendering, and input handling.
+- `libgenesis/` contains the world model and the generation graph.
+- `app/` contains the SDL3 and Dear ImGui interface, map rendering, snapshot loader, and input handling.
 
