@@ -92,7 +92,7 @@ LandConditions inspectLand(GridSize size, const Terrain& terrain, const WaterBod
         land.freshwaterSource[i] = neighbors.source;
 
         const float evaporation = .25f * std::clamp(atmosphere.temperature[i] / 25.0f, 0.0f, 1.0f);
-        const float moisture = atmosphere.precipitation[i] - evaporation + .35f * neighbors.influence;
+        const float moisture = atmosphere.precipitation[i] - evaporation + .20f * neighbors.influence;
         land.moisture[i] = std::clamp(moisture, 0.0f, 1.0f);
     }
     return land;

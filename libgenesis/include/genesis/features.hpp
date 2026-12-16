@@ -28,17 +28,17 @@ struct RoadPath {
     EventId event = kNoEvent;
 };
 
-inline constexpr double kRiverFlow = 30.0;
 inline constexpr int32_t kWaterOutlet = -2;
 
 struct Hydrology {
     // -1 обозначает выход с суши за край карты, -2 — приёмник в море или озере.
     std::vector<int32_t> downstream;
     std::vector<double> flow;
+    std::vector<uint8_t> channel;  // Русло продолжается и ниже порога, нужного для истока.
     std::vector<RiverSegment> rivers;
 
     [[nodiscard]] bool isRiver(int32_t cell) const {
-        return downstream[cell] != kWaterOutlet && flow[cell] >= kRiverFlow;
+        return channel[cell] != 0;
     }
 };
 

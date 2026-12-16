@@ -109,8 +109,15 @@ void paintRivers(PixelImage& image, const VisualMap& map, bool arrows) {
     // Сначала соединяем все русла, затем рисуем стрелки поверх целой сети.
     for (const RiverSegment& river : map.rivers) {
         const float width = std::clamp(river.width, 0.5f, 3.4f);
-        const float radius = std::max(0.71f, (0.5f + width * 0.55f) * scale / 8.0f);
-        stroke(image, center(river.from), end(river), radius, kRiver);
+        Point a = center(river.from), b = end(river);
+        const bool stream = map.generatedWorld() && width < 1.0f && scale >= 6;
+        if (stream) {
+            // На чётной сетке центр клетки лежит между пикселями. Ручей ведём по центрам пикселей.
+            a = {std::floor(a.x) + .5f, std::floor(a.y) + .5f};
+            b = {std::floor(b.x) + .5f, std::floor(b.y) + .5f};
+        }
+        const float radius = stream ? .55f : std::max(.71f, (.5f + width * .55f) * scale / 8.0f);
+        stroke(image, a, b, radius, kRiver);
     }
     if (!arrows || scale < 6) { return; }
     for (const RiverSegment& river : map.rivers) {

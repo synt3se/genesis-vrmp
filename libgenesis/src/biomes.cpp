@@ -28,14 +28,17 @@ GroundDecision classifyLand(const World& world, int32_t cell) {
     const float relief = world.land.relief[cell];
     const float moisture = world.land.moisture[cell];
     const float temperature = world.atmosphere.temperature[cell];
+    const float freshwater = world.land.freshwaterInfluence[cell];
 
     if (slope >= .07f && relief >= .18f) {
         return {Biome::Mountain, GroundRule::Cliff};
     }
-    if (elevation >= .60f && world.terrain.uplift[cell] >= .21f) {
+    if (world.terrain.isMassif(cell)) {
         return {Biome::Mountain, GroundRule::Massif};
     }
-    if (world.land.freshwaterInfluence[cell] > 0.0f && slope <= .025f && moisture >= .75f) {
+    // Малый перепад в окрестности отличает широкую пойму от уступа на склоне.
+    if (!world.hydro.isRiver(cell) && freshwater > 0.0f &&
+        slope <= .015f && relief <= .06f && moisture >= .80f) {
         return {Biome::Swamp, GroundRule::Swamp};
     }
     const auto level = world.water.level();
@@ -44,10 +47,12 @@ GroundDecision classifyLand(const World& world, int32_t cell) {
         return {Biome::Beach, GroundRule::Beach};
     }
     // Окрестность 9x9 нужна только сухим, теплым и пологим участкам.
-    if (moisture < .25f && temperature >= 9.0f && relief < .18 && warmRegion(world, cell)) {
+    if (freshwater < 1.0f && moisture < .25f && temperature >= 9.0f &&
+        relief < .18f && warmRegion(world, cell)) {
         return {Biome::Desert, GroundRule::Desert};
     }
-    if (temperature >= 4.0f && moisture >= .55f) {
+    // В сухом климате низкий берег зеленеет, но одной близости воды для леса мало.
+    if (temperature >= 4.0f && moisture >= .55f && world.atmosphere.precipitation[cell] >= .55f) {
         return {Biome::Forest, GroundRule::Forest};
     }
     if (relief >= .10f) {

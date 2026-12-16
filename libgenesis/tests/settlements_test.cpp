@@ -55,14 +55,14 @@ TEST_CASE("Запасы учитывают участки один раз, ры�
     world.biomes.snow.assign(n, 0);
     world.land.slope.assign(n, 0);
     world.hydro.downstream.assign(n, -1);
-    world.hydro.flow.assign(n, 0);
+    world.hydro.channel.resize(n);
     world.log = CausalLog(n);
     world.log.append(GroundChosen{center, GroundRule::Grassland});
     for (int32_t y = 4; y <= 6; ++y) {
         const int32_t river = cell(6, y);
         world.hydro.downstream[river] = cell(6, y + 1);
-        world.hydro.flow[river] = kRiverFlow;
-        world.log.append(RiverFormed{river, cell(6, y + 1), kRiverFlow});
+        world.hydro.channel[river] = 1;
+        world.log.append(RiverFormed{river, cell(6, y + 1), 45.0});
     }
     world.resource.assign(n, Resource::None);
     world.patch.assign(n, -1);

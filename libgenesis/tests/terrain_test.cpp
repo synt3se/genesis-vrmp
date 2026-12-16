@@ -20,7 +20,7 @@ TEST_CASE("Карта с seed 42 воспроизводит стандартно
         ++counts[biome];
     }
     const std::array<int32_t, kBiomeCount> expected{
-        340, 1460, 97, 1337, 2898, 505, 534, 1049, 1553, 227
+        340, 1460, 100, 1457, 3153, 29, 543, 1138, 1553, 227
     };
     CHECK(counts == expected);
 }
@@ -50,7 +50,7 @@ TEST_CASE("При масштабе 100 процентов осадков на в
         REQUIRE(first.water.at(i) == second.water.at(i));
         changed += first.biomeAt(i) != second.biomeAt(i);
     }
-    CHECK(changed == 2015);
+    CHECK(changed == 1982);
     const int32_t peak = idx(52, 83, spec.width);
     CHECK(second.atmosphere.precipitation[peak] == doctest::Approx(0.222).epsilon(0.003));
     CHECK(second.biomeAt(peak) == Biome::Mountain);

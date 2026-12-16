@@ -46,14 +46,13 @@ struct SnowFormed {
     float requiredPrecipitation = 0.0f;
 };
 
-struct DrainageCalculated {
-    double threshold = 0.0;
-};
+struct DrainageCalculated {};
 
 struct RiverFormed {
     int32_t cell = -1;
     int32_t to = -1;
     double flow = 0.0;
+    double sourceThreshold = 0.0;  // Для продолжения русла порог не применяется.
 };
 
 struct ResourceFound {

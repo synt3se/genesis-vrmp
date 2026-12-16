@@ -16,6 +16,11 @@ inline constexpr std::string_view GEN_VERSION = "v2";
 struct Terrain {
     std::vector<float> elevation;
     std::vector<float> uplift;
+
+    // И сток, и биомы используют один признак массива, известный сразу после расчёта рельефа.
+    [[nodiscard]] bool isMassif(int32_t cell) const {
+        return elevation[cell] >= .60f && uplift[cell] >= .21f;
+    }
 };
 
 struct Atmosphere {

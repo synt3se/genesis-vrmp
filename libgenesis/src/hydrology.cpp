@@ -32,6 +32,40 @@ int32_t steepestNeighbor(GridSize size, int32_t cell, const std::vector<double>&
     return best;
 }
 
+// За два шага виден спуск со склона, а одиночная неровность влияет меньше.
+double sourceThreshold(const Terrain& terrain, const Hydrology& hydro, int32_t cell) {
+    const int32_t next = hydro.downstream[cell];
+    const int32_t third = next >= 0 ? hydro.downstream[next] : -1;
+    // Поток короче трёх клеток суши остаётся частью стока без отдельного русла.
+    if (third < 0 || hydro.downstream[third] == kWaterOutlet) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double drop = terrain.elevation[cell] - terrain.elevation[third];
+    const double steepness = std::clamp((drop - .04) / .06, 0.0, 1.0);
+    constexpr double kPlainFlow = 45.0;
+    const double steepFlow = terrain.isMassif(cell) ? 5.5 : 6.0;
+    return kPlainFlow - (kPlainFlow - steepFlow) * steepness;
+}
+
+void formRivers(Hydrology& hydro, const Terrain& terrain, const std::vector<int32_t>& order) {
+    hydro.channel.assign(hydro.flow.size(), 0);
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        const int32_t cell = *it;
+        const int32_t next = hydro.downstream[cell];
+        const bool source = !hydro.isRiver(cell);
+        if (source && hydro.flow[cell] < sourceThreshold(terrain, hydro, cell)) {
+            continue;
+        }
+        // Выйдя на равнину, горный ручей сохраняет русло до устья.
+        hydro.channel[cell] = 1;
+        if (next >= 0 && hydro.downstream[next] != kWaterOutlet) {
+            hydro.channel[next] = 1;
+        }
+        const double width = source ? .5 : std::clamp(std::sqrt(hydro.flow[cell] / 30.0), .5, 3.4);
+        hydro.rivers.push_back({cell, next, static_cast<float>(width)});
+    }
+}
+
 } // namespace
 
 Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
@@ -60,7 +94,7 @@ Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
     while (!front.empty()) {
         const auto [height, cell] = front.top();
         front.pop();
-        if (hydro.downstream[cell] >= 0) {
+        if (hydro.downstream[cell] != kWaterOutlet) {
             order.push_back(cell);
         }
         for (const int32_t next : neighbors8(size, cell)) {
@@ -77,27 +111,36 @@ Hydrology drain(GridSize size, const Terrain& terrain, const WaterBodies& water,
     // Очередь уже выдала клетки по возрастанию высоты. В обратном порядке притоки приходят первыми.
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         const int32_t cell = *it;
+        if (hydro.downstream[cell] < 0) {
+            continue;  // Сухая граница завершает русло, но не передаёт поток дальше.
+        }
         const int32_t next = steepestNeighbor(size, cell, surface);
         hydro.downstream[cell] = next;
         hydro.flow[next] += hydro.flow[cell];
     }
-    // На самой границе два ручья тоже могут впервые преодолеть порог русла.
-    for (int32_t cell = 0; cell < size.area(); ++cell) {
-        if (hydro.isRiver(cell)) {
-            const double width = std::min(3.4, std::sqrt(hydro.flow[cell] / kRiverFlow));
-            hydro.rivers.push_back({cell, hydro.downstream[cell], static_cast<float>(width)});
-        }
-    }
+    formRivers(hydro, terrain, order);
     return hydro;
 }
 
 void HydrologyStage::apply(World& world, GenContext& context) const {
     world.hydro = drain(world.size, world.terrain, world.water, world.atmosphere);
-    context.hydrology = world.log.append(DrainageCalculated{kRiverFlow},
+    context.hydrology = world.log.append(DrainageCalculated{},
                                          {context.terrain, context.water, context.atmosphere});
+    // Притоки уже записаны, поэтому по причинам можно дойти от устья до каждого истока.
     for (const auto& segment : world.hydro.rivers) {
-        const RiverFormed river{segment.from, segment.to, world.hydro.flow[segment.from]};
-        world.log.append(river, {context.hydrology});
+        const int32_t cell = segment.from;
+        RiverFormed river{cell, segment.to, world.hydro.flow[cell]};
+        std::vector<EventId> causes;
+        for (const int32_t neighbor : neighbors8(world.size, cell)) {
+            if (neighbor >= 0 && world.hydro.isRiver(neighbor) && world.hydro.downstream[neighbor] == cell) {
+                causes.push_back(world.log.riverEventAt(neighbor));
+            }
+        }
+        if (causes.empty()) {
+            river.sourceThreshold = sourceThreshold(world.terrain, world.hydro, cell);
+            causes.push_back(context.hydrology);
+        }
+        world.log.append(river, std::move(causes));
     }
 }
 

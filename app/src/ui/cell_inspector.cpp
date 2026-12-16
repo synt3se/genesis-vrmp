@@ -116,7 +116,7 @@ void explainLand(const CausalLog& log, int32_t cell) {
                            ground.elevation, ground.uplift);
         break;
     case GroundRule::Swamp:
-        ImGui::TextWrapped("На пологом участке у пресной воды почва насыщена влагой.");
+        ImGui::TextWrapped("Рядом пресная вода. На ровном берегу с малым перепадом высот почва переувлажнена.");
         break;
     case GroundRule::Beach:
         ImGui::TextWrapped("Пляж сформировался на низком пологом берегу моря.");
@@ -125,13 +125,13 @@ void explainLand(const CausalLog& log, int32_t cell) {
         ImGui::TextWrapped("Почве не хватает влаги.");
         break;
     case GroundRule::Forest:
-        ImGui::TextWrapped("Для леса достаточно тепла и влаги.");
+        ImGui::TextWrapped("Для леса достаточно тепла, осадков и влаги в почве.");
         break;
     case GroundRule::Hills:
         ImGui::TextWrapped("В окрестности заметный перепад высот.");
         break;
     case GroundRule::Grassland:
-        ImGui::TextWrapped("На этом ровном участке условия для других биомов не выполнены.");
+        ImGui::TextWrapped("Здесь растёт трава. Условия для других биомов не выполнены.");
         break;
     case GroundRule::None:
         break;
@@ -239,7 +239,17 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     explainLand(world->log, selectedCell);
     const int32_t source = world->land.freshwaterSource[selectedCell];
     if (world->hydro.isRiver(selectedCell)) {
-        ImGui::TextWrapped("Поток из водосбора достиг порога %.0f.", kRiverFlow);
+        const auto& event = world->log.events()[world->log.riverEventAt(selectedCell)];
+        const auto& river = std::get<RiverFormed>(event.data);
+        if (river.sourceThreshold > 0.0) {
+            const double rain = world->atmosphere.precipitation[selectedCell];
+            ImGui::TextWrapped("Исток. С соседних клеток стекло %.2f, здесь выпало %.2f. "
+                               "Для начала русла при таком спуске нужно %.2f.",
+                               river.flow - rain, rain, river.sourceThreshold);
+        } else {
+            ImGui::TextWrapped("%s", event.because.size() > 1
+                ? "Здесь сливаются притоки." : "Русло начинается выше по течению.");
+        }
     } else if (source >= 0) {
         const char* kind = world->hydro.isRiver(source) ? "река" : "озеро";
         ImGui::TextWrapped("Берег увлажняет %s у клетки (%d, %d).", kind,

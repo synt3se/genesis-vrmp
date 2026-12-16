@@ -60,4 +60,22 @@ TEST_CASE("Река на границе доходит до края изобр�
     CHECK(image.pixels[idx(12, 12, 24)] == original);
 }
 
+TEST_CASE("На карте с шагом восемь пикселей ручей уже основного русла") {
+    World world;
+    world.size = {3, 1};
+    world.hydro.rivers = {{0, 1, .5f}, {1, 2, 1.5f}};
+    PixelImage image{24, 8, std::vector<Pixel>(24 * 8)};
+    const auto background = image.pixels.front();
+    paintRivers(image, VisualMap{world}, false);
+    const auto thickness = [&](int32_t x) {
+        int32_t count = 0;
+        for (int32_t y = 0; y < image.height; ++y) {
+            count += image.pixels[idx(x, y, image.width)] != background;
+        }
+        return count;
+    };
+    CHECK(thickness(8) == 1);
+    CHECK(thickness(16) > 1);
+}
+
 } // namespace genesis

@@ -19,7 +19,7 @@ World market(GridSize size, std::initializer_list<int32_t> cities) {
     world.terrain.elevation.assign(size.area(), 1.0f);
     world.water = WaterBodies(size, world.terrain.elevation, 0.0);
     world.hydro.downstream.assign(size.area(), -1);
-    world.hydro.flow.resize(size.area());
+    world.hydro.channel.resize(size.area());
     world.land.slope.resize(size.area());
     world.biomes.ground.assign(size.area(), Biome::Grassland);
     world.biomes.snow.resize(size.area());
@@ -44,7 +44,7 @@ void connect(World& world) {
 
 TEST_CASE("Взаимный обмен использует одну дорогу и один прямой мост") {
     auto world = market({5, 1}, {0, 4});
-    world.hydro.flow[2] = kRiverFlow;
+    world.hydro.channel[2] = 1;
     connect(world);
     REQUIRE(world.roads.size() == 1);
     const auto& road = world.roads.front();
@@ -67,7 +67,7 @@ TEST_CASE("Взаимный обмен использует одну дорог�
 TEST_CASE("Недоступный поставщик оставляет неудовлетворённый спрос") {
     auto world = market({4, 1}, {0, 3});
     SUBCASE("Нельзя поставить мост через две клетки русла") {
-        world.hydro.flow[1] = world.hydro.flow[2] = kRiverFlow;
+        world.hydro.channel[1] = world.hydro.channel[2] = 1;
     }
     SUBCASE("Нельзя пройти по диагонали между затопленными клетками") {
         world = market({2, 2}, {0, 3});
