@@ -7,7 +7,7 @@
 
 #include "cartography/pixel_image.hpp"
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 
@@ -25,7 +25,7 @@ void Minimap::setBackground(SDL_Renderer* renderer, const PixelImage& image, int
 
 bool Minimap::draw(Camera& camera, const SDL_FRect& viewport, const VisualMap& map) const {
     if (!texture_ || viewport.w <= 0 || viewport.h <= 0) { return false; }
-    const int width = map.terrain.spec.width, height = map.terrain.spec.height;
+    const int width = map.width, height = map.height;
     if (camera.zoom * width <= viewport.w + 0.5f && camera.zoom * height <= viewport.h + 0.5f) {
         return false;
     }

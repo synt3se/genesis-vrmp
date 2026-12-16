@@ -4,18 +4,18 @@
 
 namespace genesis {
 
-    enum class MapLayer { Terrain, Elevation, Water, Resources };
+enum class MapLayer { Terrain, Elevation, Water, Resources, Ground, Temperature, Moisture, Relief };
 
-    // Оба вида используют одну текстуру рельефа. Переключение значков не требует её перерисовки.
-    constexpr MapLayer backgroundLayer(MapLayer layer) {
-        return layer == MapLayer::Resources ? MapLayer::Terrain : layer;
-    }
+// Оба вида используют одну текстуру рельефа. Переключение значков не требует её перерисовки.
+constexpr MapLayer backgroundLayer(MapLayer layer) {
+    return layer == MapLayer::Resources ? MapLayer::Terrain : layer;
+}
 
-    struct MapDisplay {
-        MapLayer layer = MapLayer::Terrain;
-        MapStyle style{};
-        bool flowArrows = false;
-        bool showDecor = true;
-    };
+struct MapDisplay {
+    MapLayer layer = MapLayer::Terrain;
+    MapStyle style{};
+    bool flowArrows = false;
+    bool showDecor = true;
+};
 
 } // namespace genesis

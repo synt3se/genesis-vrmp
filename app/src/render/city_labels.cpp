@@ -9,7 +9,7 @@
 
 #include "genesis/grid.hpp"
 #include "render/transport_layer.hpp"
-#include "genesis/visual_map.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -81,7 +81,7 @@ void CityLabels::draw(const VisualMap* map, const Camera& camera, const SDL_FRec
     if (!map || viewport.w <= 0 || viewport.h <= 0) { return; }
     const std::vector<int32_t>* path = nullptr;
     if (roadNumber > 0 && static_cast<std::size_t>(roadNumber) <= map->roads.size()) {
-        path = &map->roads[roadNumber - 1];
+        path = &map->roads[roadNumber - 1].cells;
         if (path->empty()) { return; }
     }
     if (map->cities.empty() && !path) { return; }
@@ -93,7 +93,7 @@ void CityLabels::draw(const VisualMap* map, const Camera& camera, const SDL_FRec
     };
     const SDL_FRect area = logical(viewport);
     LabelSpace space(area);
-    const int width = map->terrain.spec.width;
+    const int width = map->width;
     const auto iconRect = [&](int32_t cell) { return logical(cityMarkerRect(camera, width, cell)); };
     for (int32_t cell : map->cities) {
         space.reserve(iconRect(cell));

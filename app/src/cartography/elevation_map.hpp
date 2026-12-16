@@ -4,8 +4,8 @@
 
 namespace genesis {
 
-    struct World;
+struct VisualMap;
 
-    PixelImage paintElevation(const World& world);
+PixelImage paintElevation(const VisualMap& map);
 
 } // namespace genesis

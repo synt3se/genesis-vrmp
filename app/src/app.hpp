@@ -3,16 +3,18 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <string>
+#include <variant>
 
-#include "genesis/world.hpp"
+#include "cartography/terrain_painter.hpp"
+#include "genesis/generation.hpp"
 #include "map_display.hpp"
-#include "genesis/visual_map.hpp"
 #include "render/map_view.hpp"
 #include "render/resource_layer.hpp"
-#include "cartography/terrain_painter.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/biome_legend.hpp"
 #include "ui/imgui_layer.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 
@@ -23,10 +25,14 @@ public:
     void iterate();
 
 private:
-    bool regenerate();
-    bool showMap(VisualMap next);
+    using MapSource = std::variant<Snapshot, GenerationOutcome>;
+
+    static VisualMap viewOf(const MapSource& source);
+    bool regenerate(const GenerationRequest& request);
+    bool showMap(MapSource next);
     bool paintBackground(const VisualMap& map);
-    const VisualMap* visibleTransport() const;
+    const VisualMap* visibleTransport(const VisualMap& map) const;
+    void drawControls();
     void drawUi();
 
     // Поля уничтожаются в обратном порядке: карта и ImGui раньше рендерера, рендерер раньше окна
@@ -34,14 +40,10 @@ private:
     RendererPtr renderer_;
     ImGuiLayer imgui_;
 
-    // Параметры правит интерфейс; мир пересоздаётся из них в regenerate
-    uint64_t seed_ = 0;
-    WorldSpec spec_;
+    MapSource source_;
     MapDisplay display_;
     int roadNumber_ = 0;  // 0 показывает всю сеть
-
-    bool isSnapshot_ = false;
-    VisualMap map_;
+    std::string error_;
     TerrainPainter terrainPainter_;
     MapView mapView_;
     BiomeLegend biomeLegend_;

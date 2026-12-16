@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string>
 
 #include "imgui.h"
 
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "render/load_symbol.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -49,28 +49,15 @@ void drawDot(ImDrawList& draw, ImVec2 center, float size, ImU32 color) {
 } // namespace
 
 void ResourceLayer::loadSymbols(SDL_Renderer* renderer) {
-    const char* base = SDL_GetBasePath();
-    if (!base) {
-        SDL_Log("Cannot locate resource icons: %s", SDL_GetError());
-        return;
-    }
-    const std::string folder = std::string(base) + "assets/map-symbols/";
     for (std::size_t i = 1; i < kinds_.size(); ++i) {
-        const auto path = folder + kSymbols[i].file;
-        const SurfacePtr image(SDL_LoadPNG(path.c_str()));
-        if (image) {
-            kinds_[i].icon.reset(SDL_CreateTextureFromSurface(renderer, image.get()));
-        }
-        if (!kinds_[i].icon) {
-            SDL_Log("Cannot load %s: %s", path.c_str(), SDL_GetError());
-        }
+        kinds_[i].icon = loadSymbol(renderer, kSymbols[i].file, SDL_SCALEMODE_LINEAR);
     }
 }
 
 void ResourceLayer::setMap(const VisualMap& map) {
     for (auto& kind : kinds_) { kind.centers.clear(); }
-    const int width = map.terrain.spec.width;
-    if (width <= 0 || map.resource.size() != map.terrain.elevation.size()) { return; }
+    const int width = map.width;
+    if (width <= 0 || map.resource.size() != map.elevation.size()) { return; }
     // Группируем при смене карты. Тогда и легенда, и отрисовка используют один набор точек.
     for (int32_t cell = 0; cell < static_cast<int32_t>(map.resource.size()); ++cell) {
         const auto resource = map.resource[cell];

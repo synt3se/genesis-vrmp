@@ -1,6 +1,10 @@
 genesis_inc = include_directories('include')
 genesis_lib = static_library('libgenesis',
-                             'src/test_world.cpp', 'src/visual_map.cpp', 'src/road_crossings.cpp',
+                             'src/generation.cpp', 'src/pipeline.cpp', 'src/causal_log.cpp',
+                             'src/noise.cpp', 'src/terrain.cpp', 'src/water_bodies.cpp',
+                             'src/atmosphere.cpp', 'src/site.cpp', 'src/biomes.cpp',
                              name_prefix : '',
-                             include_directories : [genesis_inc, third_inc])
+                             include_directories : [genesis_inc, third_inc],
+                             # Хеш решётки FastNoiseLite использует переполнение 32-битных чисел.
+                             cpp_args : ['-fwrapv'])
 genesis_dep = declare_dependency(link_with : genesis_lib, include_directories : genesis_inc)

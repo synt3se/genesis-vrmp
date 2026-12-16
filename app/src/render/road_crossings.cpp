@@ -1,4 +1,4 @@
-#include "genesis/road_crossings.hpp"
+#include "render/road_crossings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <utility>
 
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -50,8 +50,8 @@ bool RoadCrossing::onRoad(int roadNumber) const {
 }
 
 std::vector<RoadCrossing> findRoadCrossings(const VisualMap& map) {
-    const int width = map.terrain.spec.width;
-    const int height = map.terrain.spec.height;
+    const int width = map.width;
+    const int height = map.height;
     if (width <= 0 || height <= 0 || map.roads.empty() || map.rivers.empty()) { return {}; }
 
     std::vector<uint8_t> riverRays(static_cast<std::size_t>(width) * height);
@@ -72,7 +72,7 @@ std::vector<RoadCrossing> findRoadCrossings(const VisualMap& map) {
     };
 
     for (std::size_t i = 0; i < map.roads.size(); ++i) {
-        const auto& road = map.roads[i];
+        const auto& road = map.roads[i].cells;
         const int number = static_cast<int>(i + 1);
         for (std::size_t j = 1; j < road.size(); ++j) {
             const int a = road[j - 1], b = road[j];

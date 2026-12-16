@@ -1,19 +1,17 @@
 #include "render/water_layer.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
 #include "cartography/shoreline.hpp"
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
 
-using Pixel = std::array<uint8_t, 4>;
 constexpr Pixel kGround{86, 90, 77, 255};
 constexpr Pixel kCoast{91, 158, 190, 255};
 constexpr Pixel kDeepSea{27, 55, 100, 255};
@@ -21,15 +19,6 @@ constexpr Pixel kShallowLake{101, 202, 180, 255};
 constexpr Pixel kDeepLake{29, 122, 129, 255};
 constexpr Pixel kRiver{116, 214, 240, 255};
 constexpr Pixel kArrow{19, 51, 74, 255};
-
-Pixel mix(Pixel shallow, Pixel deep, float depth) {
-    // Одинаковая физическая глубина даёт одинаковый оттенок на разных картах.
-    const float weight = depth / (depth + 0.045f);
-    for (int i = 0; i < 3; ++i) {
-        shallow[i] = static_cast<uint8_t>(std::lerp(float(shallow[i]), float(deep[i]), weight) + 0.5f);
-    }
-    return shallow;
-}
 
 struct Point {
     float x;
@@ -63,25 +52,25 @@ void stroke(PixelImage& image, Point a, Point b, float radius, Pixel color) {
 } // namespace
 
 PixelImage paintWaterMap(const VisualMap& map) {
-    const World& world = map.terrain;
-    const int32_t w = world.spec.width;
-    const int32_t h = world.spec.height;
+    const int32_t w = map.width;
+    const int32_t h = map.height;
     constexpr int scale = Shoreline::kPixelsPerCell;
     const int64_t count = int64_t{w} * h;
-    if (w <= 0 || h <= 0 || count > std::numeric_limits<int32_t>::max() / (scale * scale) ||
-        static_cast<uint64_t>(count) != world.elevation.size() || world.biome.size() != world.elevation.size()) {
+    if (!map.hasElevation() || !map.hasBiomes() ||
+        count > std::numeric_limits<int32_t>::max() / (scale * scale)) {
         return {};
     }
     PixelImage image{w * scale, h * scale, {}};
     image.pixels.resize(static_cast<std::size_t>(image.width) * image.height);
-    const bool hasDepth = map.depths.size() == world.elevation.size();
     for (int32_t cell = 0; cell < count; ++cell) {
-        const Biome biome = world.biome[cell];
+        const Biome biome = map.biomeAt(cell);
         Pixel pixel = kGround;
         if (biome == Biome::Ocean || biome == Biome::Lake) {
-            const float oceanDepth = std::max(0.0f, world.seaLevel - world.elevation[cell]);
-            const float depth = hasDepth ? map.depths[cell] : (biome == Biome::Ocean ? oceanDepth : 0.0f);
-            pixel = biome == Biome::Ocean ? mix(kCoast, kDeepSea, depth) : mix(kShallowLake, kDeepLake, depth);
+            const float depth = map.waterDepthAt(cell);
+            // Одинаковая глубина дает одинаковый оттенок на разных картах.
+            const float weight = depth / (depth + 0.045f);
+            pixel = biome == Biome::Ocean ? mixRgb(kCoast, kDeepSea, weight)
+                                          : mixRgb(kShallowLake, kDeepLake, weight);
         }
         const int x = cellX(cell, w) * scale;
         const int y = cellY(cell, w) * scale;
@@ -93,8 +82,8 @@ PixelImage paintWaterMap(const VisualMap& map) {
 }
 
 void paintRivers(PixelImage& image, const VisualMap& map, bool arrows) {
-    const int w = map.terrain.spec.width;
-    const int h = map.terrain.spec.height;
+    const int w = map.width;
+    const int h = map.height;
     if (map.rivers.empty() || w <= 0 || h <= 0 || image.width <= 0 || image.height <= 0) { return; }
     const int scale = image.width / w;
     if (scale == 0 || image.width % w != 0 || int64_t{scale} * h != image.height ||

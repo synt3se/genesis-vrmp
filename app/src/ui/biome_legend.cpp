@@ -6,17 +6,17 @@
 
 #include "cartography/pixel_image.hpp"
 #include "genesis/grid.hpp"
-#include "genesis/world.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 
-void BiomeLegend::update(const World& world, const PixelImage& image) {
+void BiomeLegend::update(const VisualMap& map, const PixelImage& image) {
     entries_ = {};
     cellCount_ = 0;
 
-    const int32_t width = world.spec.width;
-    const int32_t height = world.spec.height;
-    if (width <= 0 || height <= 0 || world.biome.size() != static_cast<uint64_t>(width) * height ||
+    const int32_t width = map.width;
+    const int32_t height = map.height;
+    if (!map.hasElevation() || !map.hasBiomes() ||
         image.width < width || image.height < height ||
         image.width % width != 0 || image.height % height != 0 ||
         image.pixels.size() != static_cast<uint64_t>(image.width) * image.height) {
@@ -27,7 +27,7 @@ void BiomeLegend::update(const World& world, const PixelImage& image) {
     const int32_t tileHeight = image.height / height;
     for (int32_t y = 0; y < height; ++y) {
         for (int32_t x = 0; x < width; ++x) {
-            const Biome biome = world.biome[idx(x, y, width)];
+            const Biome biome = map.biomeAt(idx(x, y, width));
             Entry& entry = entries_[static_cast<std::size_t>(biome)];
             ++entry.count;
 
@@ -40,7 +40,7 @@ void BiomeLegend::update(const World& world, const PixelImage& image) {
             }
         }
     }
-    cellCount_ = static_cast<uint32_t>(world.biome.size());
+    cellCount_ = static_cast<uint32_t>(map.elevation.size());
 }
 
 void BiomeLegend::draw() const {

@@ -7,7 +7,7 @@
 #include <span>
 
 #include "genesis/grid.hpp"
-#include "genesis/world.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -59,11 +59,11 @@ Rgb sampleGradient(std::span<const ColorStop> stops, float position) {
     return stops.back().color;
 }
 
-float elevationAt(const World& world, int32_t x, int32_t y) {
+float elevationAt(const VisualMap& map, int32_t x, int32_t y) {
     // Продлеваем край карты. Подстановка нуля создала бы ложный обрыв вдоль рамки.
-    x = std::clamp(x, 0, world.spec.width - 1);
-    y = std::clamp(y, 0, world.spec.height - 1);
-    return world.elevation[idx(x, y, world.spec.width)];
+    x = std::clamp(x, 0, map.width - 1);
+    y = std::clamp(y, 0, map.height - 1);
+    return map.elevation[idx(x, y, map.width)];
 }
 
 } // namespace
@@ -72,10 +72,10 @@ Rgb oceanColor(float relativeDepth) {
     return sampleGradient(kWater, relativeDepth);
 }
 
-float waterShade(const World& world, int32_t cell, const MapStyle& style) {
-    const auto x = cellX(cell, world.spec.width);
-    const auto y = cellY(cell, world.spec.width);
-    const float maxRise = (1.0f - world.seaLevel) * style.reliefExaggeration;
+float waterShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
+    const auto x = cellX(cell, map.width);
+    const auto y = cellY(cell, map.width);
+    const float maxRise = (1.0f - map.level.value_or(0.0f)) * style.reliefExaggeration;
 
     // Идём от поверхности воды к солнцу. При угле 45 градусов за диагональный
     // шаг луч поднимается на sqrt(2) в тех же единицах, что и высота берега.
@@ -83,8 +83,8 @@ float waterShade(const World& world, int32_t cell, const MapStyle& style) {
         const float rayRise = step * std::numbers::sqrt2_v<float>;
         if (rayRise >= maxRise) { break; }
 
-        const auto shore = idx(x - step, y - step, world.spec.width);
-        const float rise = (world.elevation[shore] - world.seaLevel) * style.reliefExaggeration;
+        const auto shore = idx(x - step, y - step, map.width);
+        const float rise = (map.elevation[shore] - map.level.value_or(0.0f)) * style.reliefExaggeration;
         if (rise > rayRise) {
             // Ограничиваем контраст, чтобы на затенённом участке всё ещё читалась глубина.
             constexpr float kShadowStrength = 0.4f;
@@ -95,14 +95,14 @@ float waterShade(const World& world, int32_t cell, const MapStyle& style) {
     return 1.0f;
 }
 
-float terrainShade(const World& world, int32_t cell, const MapStyle& style) {
-    const auto x = cellX(cell, world.spec.width);
-    const auto y = cellY(cell, world.spec.width);
+float terrainShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
+    const auto x = cellX(cell, map.width);
+    const auto y = cellY(cell, map.width);
 
     // Между левым и правым соседом две клетки, отсюда множитель 0.5.
     const float scale = 0.5f * style.reliefExaggeration;
-    const float dx = (elevationAt(world, x + 1, y) - elevationAt(world, x - 1, y)) * scale;
-    const float dy = (elevationAt(world, x, y + 1) - elevationAt(world, x, y - 1)) * scale;
+    const float dx = (elevationAt(map, x + 1, y) - elevationAt(map, x - 1, y)) * scale;
+    const float dy = (elevationAt(map, x, y + 1) - elevationAt(map, x, y - 1)) * scale;
 
     // Y растёт к югу. Направление к источнику на северо-западе равно
     // (-0.5, -0.5, kLightZ), а нормаль к склону пропорциональна (-dx, -dy, 1).
@@ -116,20 +116,20 @@ float terrainShade(const World& world, int32_t cell, const MapStyle& style) {
     return (ambient + (1.0f - ambient) * direct) / flatLight;
 }
 
-Rgb terrainColor(const World& world, int32_t cell, const MapStyle& style) {
-    const float height = world.elevation[cell];
-    const float sea = world.seaLevel;
+Rgb terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style) {
+    const float height = map.elevation[cell];
+    const float sea = map.level.value_or(0.0f);
 
     Rgb base{};
     float shade = 1.0f;
-    if (world.isWater(cell)) {
-        const float depth = sea > 0.0f ? std::max(0.0f, sea - height) / sea : 0.0f;
+    if (map.isWater(cell)) {
+        const float depth = sea > 0.0f ? map.waterDepthAt(cell) / sea : 0.0f;
         base = oceanColor(depth);
-        shade = waterShade(world, cell, style);
+        shade = waterShade(map, cell, style);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;
         base = sampleGradient(kLand, altitude);
-        shade = terrainShade(world, cell, style);
+        shade = terrainShade(map, cell, style);
     }
     return {channel(base.r * shade), channel(base.g * shade), channel(base.b * shade)};
 }

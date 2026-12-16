@@ -3,13 +3,13 @@
 #include <algorithm>
 
 #include "genesis/grid.hpp"
-#include "genesis/world.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 
-Shoreline::Shoreline(const World& world)
-    : width_(world.spec.width), height_(world.spec.height), tiles_(world.elevation.size()) {
-    const bool hasBiomes = world.hasBiomes();
+Shoreline::Shoreline(const VisualMap& map)
+    : width_(map.width), height_(map.height), tiles_(map.elevation.size()) {
+    const bool hasBiomes = map.hasBiomes();
 
     const auto cellAt = [&](int x, int y) {
         // Продлеваем край карты, чтобы вдоль рамки не появлялся искусственный берег.
@@ -20,7 +20,7 @@ Shoreline::Shoreline(const World& world)
         for (int x = 0; x < width_; ++x) {
             const int32_t cell = idx(x, y, width_);
             Tile& tile = tiles_[cell];
-            tile.water = world.isWater(cell);
+            tile.water = map.isWater(cell);
 
             for (int corner = 0; corner < 4; ++corner) {
                 const int dx = (corner % 2 == 0) ? -1 : 1;
@@ -29,9 +29,9 @@ Shoreline::Shoreline(const World& world)
                 const int32_t sideY = cellAt(x, y + dy);
                 const int32_t diagonal = cellAt(x + dx, y + dy);
 
-                const bool acrossX = world.isWater(sideX) != tile.water;
-                const bool acrossY = world.isWater(sideY) != tile.water;
-                const bool acrossDiagonal = world.isWater(diagonal) != tile.water;
+                const bool acrossX = map.isWater(sideX) != tile.water;
+                const bool acrossY = map.isWater(sideY) != tile.water;
+                const bool acrossDiagonal = map.isWater(diagonal) != tile.water;
 
                 if (acrossX || acrossY || acrossDiagonal) {
                     // У воды форму угла определяет берег, даже если на суше сходятся разные биомы.
@@ -39,9 +39,9 @@ Shoreline::Shoreline(const World& world)
                     tile.cut[corner] = acrossX && acrossY && acrossDiagonal;
                 } else if (!tile.water && hasBiomes) {
                     // Три одинаковых соседа однозначно задают материал срезанного угла.
-                    const Biome other = world.biome[sideX];
-                    tile.cut[corner] = world.biome[cell] != other && world.biome[sideY] == other
-                                    && world.biome[diagonal] == other;
+                    const Biome other = map.biomeAt(sideX);
+                    tile.cut[corner] = map.biomeAt(cell) != other && map.biomeAt(sideY) == other
+                                    && map.biomeAt(diagonal) == other;
                 }
             }
         }

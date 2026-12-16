@@ -1,4 +1,4 @@
-#include "genesis/visual_map.hpp"
+#include "snapshot.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,44 +36,38 @@ bool adjacent(int32_t first, int32_t second, int32_t width) {
 
 } // namespace
 
-bool loadDemoMap(const char* path, VisualMap& target) {
-    if (!path) { return false; }
-    const std::u8string utf8(path, path + std::char_traits<char>::length(path));
-    std::ifstream in{std::filesystem::path(utf8)};
-    in.imbue(std::locale::classic());
+bool readSnapshot(std::istream& in, Snapshot& target) {
     int version = 0;
     if (!tag(in, "GENESIS_VISUAL_MAP") || !(in >> version) || version != 1 || !tag(in, "world")) {
         return false;
     }
     // Сначала проверяем весь файл. При ошибке открытая карта остаётся доступной.
-    VisualMap map;
-    auto& terrain = map.terrain;
-    auto& spec = terrain.spec;
-    if (!(in >> spec.width >> spec.height) || spec.width < 1 || spec.width > 256 ||
-        spec.height < 1 || spec.height > 256) {
+    Snapshot map;
+    if (!(in >> map.width >> map.height) || map.width < 1 || map.width > 256 ||
+        map.height < 1 || map.height > 256) {
         return false;
     }
     in >> std::ws;
-    if (in.peek() == '-' || !(in >> terrain.seed >> spec.waterFraction >> terrain.seaLevel) ||
-        !unitRange(spec.waterFraction) || !unitRange(terrain.seaLevel)) {
+    if (in.peek() == '-' || !(in >> map.seed >> map.waterFraction >> map.seaLevel) ||
+        !unitRange(map.waterFraction) || !unitRange(map.seaLevel)) {
         return false;
     }
-    const int32_t cells = spec.width * spec.height;
+    const int32_t cells = map.width * map.height;
     int count = 0;
     if (!section(in, "cells", cells, count) || count != cells) { return false; }
-    terrain.elevation.resize(cells);
-    terrain.biome.resize(cells);
+    map.elevation.resize(cells);
+    map.biome.resize(cells);
     map.depths.resize(cells);
     map.resource.resize(cells);
     for (int32_t i = 0; i < cells; ++i) {
         int biome = 0;
         int resource = 0;
-        if (!(in >> terrain.elevation[i] >> biome >> map.depths[i] >> resource) ||
-            !unitRange(terrain.elevation[i]) || !unitRange(map.depths[i]) ||
+        if (!(in >> map.elevation[i] >> biome >> map.depths[i] >> resource) ||
+            !unitRange(map.elevation[i]) || !unitRange(map.depths[i]) ||
             biome < 0 || biome >= kBiomeCount || resource < 0 || resource >= kResourceCount) {
             return false;
         }
-        terrain.biome[i] = static_cast<Biome>(biome);
+        map.biome[i] = static_cast<Biome>(biome);
         map.resource[i] = static_cast<Resource>(resource);
     }
     if (!section(in, "cities", cells, count)) { return false; }
@@ -83,12 +77,13 @@ bool loadDemoMap(const char* path, VisualMap& target) {
     }
     if (!section(in, "roads", cells, count)) { return false; }
     map.roads.resize(count);
-    for (auto& road : map.roads) {
+    for (auto& path : map.roads) {
+        auto& road = path.cells;
         int length = 0;
         if (!(in >> length) || length < 2 || length > cells) { return false; }
         road.resize(length);
         for (int i = 0; i < length; ++i) {
-            if (!readCell(in, cells, road[i]) || (i > 0 && !adjacent(road[i - 1], road[i], spec.width))) {
+            if (!readCell(in, cells, road[i]) || (i > 0 && !adjacent(road[i - 1], road[i], map.width))) {
                 return false;
             }
         }
@@ -97,7 +92,7 @@ bool loadDemoMap(const char* path, VisualMap& target) {
     map.rivers.resize(count);
     for (auto& river : map.rivers) {
         if (!readCell(in, cells, river.from) || !readCell(in, cells, river.to) ||
-            !adjacent(river.from, river.to, spec.width) || !(in >> river.width) ||
+            !adjacent(river.from, river.to, map.width) || !(in >> river.width) ||
             !std::isfinite(river.width) || river.width <= 0.0f) {
             return false;
         }
@@ -107,6 +102,14 @@ bool loadDemoMap(const char* path, VisualMap& target) {
     if (!in.eof() || in.bad()) { return false; }
     target = std::move(map);
     return true;
+}
+
+bool loadDemoMap(const char* path, Snapshot& target) {
+    if (!path) { return false; }
+    const std::u8string utf8(path, path + std::char_traits<char>::length(path));
+    std::ifstream in{std::filesystem::path(utf8)};
+    in.imbue(std::locale::classic());
+    return readSnapshot(in, target);
 }
 
 } // namespace genesis

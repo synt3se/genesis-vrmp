@@ -20,6 +20,8 @@ namespace genesis {
         void loadCitySymbol(SDL_Renderer* renderer) { transport_.loadCitySymbol(renderer); }
 
         void setFeatures(SDL_Renderer* renderer, const VisualMap& map) {
+            // До следующего кадра координаты подписей ещё относятся к прежней карте.
+            labels_ = {};
             decor_.rebuild(renderer, map);
             transport_.updateCrossings(renderer, map);
         }

@@ -1,14 +1,18 @@
 #pragma once
 
-#include <cstdint>
-
 namespace genesis {
 
-    struct TerrainSettings {
-        float frequency = 0.035f;   // Частота первой октавы на клетку.
-        int32_t octaves = 5;
-        float gain = 0.5f;          // Множитель амплитуды следующей октавы.
-        float lacunarity = 2.0f;    // Множитель частоты следующей октавы.
-    };
+struct TerrainSettings {
+    // Масштабы низин и гребней независимы: мелкие озёра не требуют мелких гор.
+    float lowlandFrequency = 0.047f;
+    float ridgeFrequency = 0.020f;
+    float erosionFrequency = 0.019f;
+    double erosion = 0.0;
+    double mountainLift = 1.0;
+    double baseAmplitude = 0.44;
+    double foothillHeight = 0.030;
+    double valleyDepth = 0.58;
+    bool normalize = false;
+};
 
 } // namespace genesis

@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string>
 
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "render/load_symbol.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -13,23 +13,6 @@ namespace {
 constexpr SDL_FColor kRoadEdge{0.25f, 0.16f, 0.12f, 1.0f};
 constexpr SDL_FColor kRoadSurface{0.94f, 0.72f, 0.40f, 1.0f};
 constexpr SDL_FColor kFocusedSurface{1.0f, 0.86f, 0.39f, 1.0f};
-
-TexturePtr loadSymbol(SDL_Renderer* renderer, const char* file) {
-    const char* base = SDL_GetBasePath();
-    if (!base) {
-        SDL_Log("Cannot locate %s: %s", file, SDL_GetError());
-        return {};
-    }
-    const std::string path = std::string(base) + "assets/map-symbols/" + file;
-    const SurfacePtr image(SDL_LoadPNG(path.c_str()));
-    TexturePtr texture(image ? SDL_CreateTextureFromSurface(renderer, image.get()) : nullptr);
-    if (texture) {
-        SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_PIXELART);
-    } else {
-        SDL_Log("Cannot load %s: %s", path.c_str(), SDL_GetError());
-    }
-    return texture;
-}
 
 SDL_FPoint cellCenter(const Camera& camera, int width, int32_t cell) {
     const auto rect = worldToScreen(camera, {cellX(cell, width) + 0.5f, cellY(cell, width) + 0.5f, 0, 0});
@@ -61,13 +44,13 @@ SDL_FRect cityMarkerRect(const Camera& camera, int width, int32_t cell) {
 }
 
 void TransportLayer::loadCitySymbol(SDL_Renderer* renderer) {
-    city_ = loadSymbol(renderer, "city.png");
+    city_ = loadSymbol(renderer, "city.png", SDL_SCALEMODE_PIXELART);
 }
 
 void TransportLayer::updateCrossings(SDL_Renderer* renderer, const VisualMap& map) {
     crossings_ = findRoadCrossings(map);
     if (!bridge_ && !crossings_.empty()) {
-        bridge_ = loadSymbol(renderer, "bridge.png");
+        bridge_ = loadSymbol(renderer, "bridge.png", SDL_SCALEMODE_PIXELART);
     }
 }
 
@@ -92,7 +75,7 @@ void TransportLayer::drawBridges(SDL_Renderer* renderer, const Camera& camera, c
 int32_t TransportLayer::cityAt(const VisualMap& map, const Camera& camera, SDL_FPoint point) const {
     // При перекрытии значков первым выбирается тот, который нарисован поверх остальных.
     for (auto it = map.cities.rbegin(); it != map.cities.rend(); ++it) {
-        const auto bounds = cityMarkerRect(camera, map.terrain.spec.width, *it);
+        const auto bounds = cityMarkerRect(camera, map.width, *it);
         if (SDL_PointInRectFloat(&point, &bounds)) { return *it; }
     }
     return -1;
@@ -100,13 +83,13 @@ int32_t TransportLayer::cityAt(const VisualMap& map, const Camera& camera, SDL_F
 
 void TransportLayer::draw(SDL_Renderer* renderer, const VisualMap& map, const Camera& camera,
                           const SDL_FRect& viewport, int roadNumber) {
-    const int width = map.terrain.spec.width;
+    const int width = map.width;
     const float outer = std::clamp(camera.zoom * 0.23f, 1.8f, 6.0f);
     const auto drawRoads = [&](float radius, SDL_FColor color) {
         vertices_.clear();
         for (std::size_t i = 0; i < map.roads.size(); ++i) {
             if (roadNumber != 0 && static_cast<int>(i + 1) != roadNumber) { continue; }
-            const auto& road = map.roads[i];
+            const auto& road = map.roads[i].cells;
             for (std::size_t j = 1; j < road.size(); ++j) {
                 const auto a = cellCenter(camera, width, road[j - 1]);
                 const auto b = cellCenter(camera, width, road[j]);

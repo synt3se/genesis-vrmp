@@ -7,7 +7,8 @@
 #include <vector>
 
 #include "genesis/grid.hpp"
-#include "genesis/visual_map.hpp"
+#include "render/load_symbol.hpp"
+#include "visual_map.hpp"
 
 namespace genesis {
 namespace {
@@ -32,17 +33,8 @@ constexpr std::array<SpriteStyle, None> kStyles{{
 
 SurfacePtr loadSprites(Kind kind) {
     const char* name = kStyles[kind].name;
-    const char* base = SDL_GetBasePath();
-    if (!base) {
-        SDL_Log("Cannot locate decor sprites: %s", SDL_GetError());
-        return {};
-    }
-    const std::string path = std::string(base) + "assets/terrain/decor-" + name + ".png";
-    SurfacePtr sheet(SDL_LoadPNG(path.c_str()));
-    if (!sheet) {
-        SDL_Log("Cannot load %s: %s", path.c_str(), SDL_GetError());
-        return {};
-    }
+    auto sheet = loadAssetPng(std::string("terrain/decor-") + name + ".png");
+    if (!sheet) { return {}; }
     if (sheet->w != kColumns * kSprite || sheet->h != 2 * kSprite) {
         SDL_Log("Expected 96 x 64 for %s, got %d x %d", name, sheet->w, sheet->h);
         return {};
@@ -109,13 +101,12 @@ Kind decorFor(Biome biome, uint64_t hash) {
 }
 
 std::vector<uint8_t> blockedCells(const VisualMap& map) {
-    const World& world = map.terrain;
-    std::vector<uint8_t> blocked(world.biome.size());
+    std::vector<uint8_t> blocked(map.elevation.size());
     for (std::size_t i = 0; i < blocked.size(); ++i) {
-        blocked[i] = world.isWater(static_cast<int32_t>(i));
+        blocked[i] = map.isWater(static_cast<int32_t>(i));
     }
     for (const auto& road : map.roads) {
-        for (const auto cell : road) {
+        for (const auto cell : road.cells) {
             blocked[cell] = 1;
         }
     }
@@ -146,12 +137,10 @@ bool hasClearance(const std::vector<uint8_t>& blocked, int width, int x, int y) 
 void DecorLayer::rebuild(SDL_Renderer* renderer, const VisualMap& map) {
     layer_.reset();
     stamps_.clear();
-    const World& world = map.terrain;
-    const int width = world.spec.width, height = world.spec.height;
+    const int width = map.width, height = map.height;
     if (width < 3 || height < 2 || width > std::numeric_limits<int>::max() / kCell ||
         height > std::numeric_limits<int>::max() / kCell ||
-        static_cast<uint64_t>(width) * height != world.biome.size() ||
-        world.biome.size() != world.elevation.size()) {
+        !map.hasElevation() || !map.hasBiomes()) {
         return;
     }
     if (!loaded_) {
@@ -177,8 +166,8 @@ void DecorLayer::rebuild(SDL_Renderer* renderer, const VisualMap& map) {
     const auto blocked = blockedCells(map);
     for (int y = 1; y < height; ++y) {
         for (int x = 1; x < width - 1; ++x) {
-            const auto h = decorHash(world.seed, x, y);
-            const Kind kind = decorFor(world.biome[idx(x, y, width)], h);
+            const auto h = decorHash(map.seed, x, y);
+            const Kind kind = decorFor(map.biomeAt(idx(x, y, width)), h);
             if (kind == None || !sheets_[kind] || !hasClearance(blocked, width, x, y)) {
                 continue;
             }
