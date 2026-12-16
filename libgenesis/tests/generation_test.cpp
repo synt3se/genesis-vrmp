@@ -9,6 +9,7 @@
 
 #include "generated_world.hpp"
 #include "genesis/grid.hpp"
+#include "genesis/rng.hpp"
 
 namespace genesis {
 namespace {
@@ -39,6 +40,12 @@ TEST_CASE("Ошибка запроса сообщает поле с недопу
         checkInvalid(spec, "waterFraction");
         spec.waterFraction = -0.01;
         checkInvalid(spec, "waterFraction");
+    }
+    SUBCASE("Число поселений") {
+        for (const int32_t count : {4, 11}) {
+            spec.cityCount = count;
+            checkInvalid(spec, "cityCount");
+        }
     }
     SUBCASE("Рельеф") {
         spec.terrain.erosion = std::numeric_limits<double>::infinity();
@@ -122,7 +129,7 @@ TEST_CASE("Повторная попытка с тем же seed воспрои�
     CHECK(*std::max_element(elevation.begin(), elevation.end()) == 1.0f);
 }
 
-TEST_CASE("Источником увлажнения служит озеро в одной или двух клетках от суши") {
+TEST_CASE("Влагу даёт река или озеро не дальше двух клеток") {
     const auto world = generatedWorld({}, 42);
     const int32_t w = world.size.width;
     const int32_t area = w * world.size.height;
@@ -138,10 +145,11 @@ TEST_CASE("Источником увлажнения служит озеро в 
         REQUIRE_FALSE(world.isWater(i));
         REQUIRE(source >= 0);
         REQUIRE(source < area);
-        REQUIRE(world.water.at(source) == WaterKind::Lake);
+        const bool fresh = world.water.at(source) == WaterKind::Lake || world.hydro.isRiver(source);
+        REQUIRE(fresh);
         const int32_t distance = std::abs(cellX(source, w) - cellX(i, w))
                                + std::abs(cellY(source, w) - cellY(i, w));
-        if (distance == 1) {
+        if (distance <= 1) {
             REQUIRE(influence == 1.0f);
             ++near;
         } else {
@@ -241,6 +249,41 @@ TEST_CASE("Чтение основания под снегом сохраняе�
     }
     CHECK(world.biomes.snow == snowBefore);
     CHECK(events.size() == world.log.events().size());
+}
+
+TEST_CASE("Названия и ресурсы используют независимые потоки случайности") {
+    auto names = stream(42, "names");
+    auto timber = stream(42, "timber");
+    auto again = stream(42, "timber");
+    CHECK(names.next() != timber.next());
+    again.next();
+    for (int32_t i = 0; i < 100; ++i) {
+        CHECK(names.below(7) < 7);
+        CHECK(timber.unit() == again.unit());
+    }
+}
+
+TEST_CASE("Изменение числа деревень сохраняет местность, а повтор запроса воспроизводит дороги") {
+    WorldSpec spec;
+    spec.cityCount = 5;
+    const auto small = generatedWorld(spec, 2);
+    spec.cityCount = 10;
+    const auto a = generatedWorld(spec, 2);
+    const auto b = generatedWorld(spec, 2);
+    CHECK(small.hydro.flow == a.hydro.flow);
+    CHECK(small.hydro.downstream == a.hydro.downstream);
+    CHECK(small.patch == a.patch);
+    CHECK(small.resource == a.resource);
+    REQUIRE(a.cities == b.cities);
+    REQUIRE(a.roads.size() == b.roads.size());
+    REQUIRE_FALSE(a.roads.empty());
+    for (std::size_t i = 0; i < a.roads.size(); ++i) {
+        CHECK(a.roads[i].cells == b.roads[i].cells);
+        CHECK(a.roads[i].cost == b.roads[i].cost);
+    }
+    for (std::size_t i = 0; i < a.cities.size(); ++i) {
+        CHECK(a.settlements[i].name == b.settlements[i].name);
+    }
 }
 
 } // namespace genesis

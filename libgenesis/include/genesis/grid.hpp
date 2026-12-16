@@ -41,4 +41,13 @@ constexpr std::array<int32_t, 4> neighbors4(GridSize size, int32_t cell) {
     };
 }
 
+constexpr std::array<int32_t, 8> neighbors8(GridSize size, int32_t cell) {
+    const auto [left, right, up, down] = neighbors4(size, cell);
+    return {left, right, up, down,
+            left >= 0 && up >= 0 ? up - 1 : -1,
+            right >= 0 && up >= 0 ? up + 1 : -1,
+            left >= 0 && down >= 0 ? down - 1 : -1,
+            right >= 0 && down >= 0 ? down + 1 : -1};
+}
+
 } // namespace genesis

@@ -11,6 +11,7 @@ struct WorldSpec {
     int32_t width = 100;
     int32_t height = 100;
     double waterFraction = 0.18;  // Верхний предел для общей площади моря и озёр.
+    int32_t cityCount = 7;
     TerrainSettings terrain{};
     ClimateSettings climate{};
 };
@@ -30,6 +31,7 @@ struct Range {
 };
 
 inline constexpr Range<int32_t> side{32, 256};
+inline constexpr Range<int32_t> cityCount{5, 10};
 inline constexpr Range<double> waterFraction{0.0, 1.0};
 inline constexpr Range<float> lowlandFrequency{0.008f, 0.070f};
 inline constexpr Range<float> ridgeFrequency{0.008f, 0.050f};

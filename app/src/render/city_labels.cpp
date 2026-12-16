@@ -7,7 +7,7 @@
 
 #include "imgui.h"
 
-#include "genesis/grid.hpp"
+#include "genesis/world.hpp"
 #include "render/transport_layer.hpp"
 #include "visual_map.hpp"
 
@@ -161,7 +161,8 @@ void CityLabels::draw(const VisualMap* map, const Camera& camera, const SDL_FRec
         if (path && cell != path->front() && cell != path->back()) { continue; }
         const auto rect = iconRect(cell);
         if (SDL_HasRectIntersectionFloat(&rect, &area)) {
-            place(cell, rect, "№" + std::to_string(i + 1));
+            const auto* world = map->generatedWorld();
+            place(cell, rect, world ? world->settlements[i].name : "№" + std::to_string(i + 1));
         }
     }
     for (int i = 0; i < endCount; ++i) {

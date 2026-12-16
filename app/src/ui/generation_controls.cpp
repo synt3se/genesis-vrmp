@@ -65,6 +65,7 @@ bool generationSection(uint64_t& seed, WorldSpec& spec) {
     changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
     ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
                           100.0 * spec.waterFraction);
+    changed |= slider("поселения", spec.cityCount, limits::cityCount);
     if (ImGui::TreeNode("Рельеф")) {
         changed |= terrainControls(spec.terrain);
         ImGui::TreePop();

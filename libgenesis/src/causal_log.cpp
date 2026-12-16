@@ -10,7 +10,7 @@ CausalLog::CausalLog(int32_t cells) : cells_(cells) {
     events_.reserve(cells + 4);
 }
 
-EventId CausalLog::append(EventData data, std::initializer_list<EventId> because) {
+EventId CausalLog::append(EventData data, std::vector<EventId> because) {
     const auto id = static_cast<EventId>(events_.size());
     // Все основания уже существуют. Такое ограничение исключает цикл в истории.
     assert(std::all_of(because.begin(), because.end(), [id](EventId p) { return p >= 0 && p < id; }));
@@ -19,8 +19,12 @@ EventId CausalLog::append(EventData data, std::initializer_list<EventId> because
         cells_[ground->cell].ground = id;
     } else if (const auto* snow = std::get_if<SnowFormed>(&data)) {
         cells_[snow->cell].snow = id;
+    } else if (const auto* river = std::get_if<RiverFormed>(&data)) {
+        cells_[river->cell].river = id;
+    } else if (const auto* resource = std::get_if<ResourceFound>(&data)) {
+        cells_[resource->cell].resource = id;
     }
-    events_.push_back({std::move(data), because});
+    events_.push_back({std::move(data), std::move(because)});
     return id;
 }
 

@@ -1,16 +1,14 @@
 #pragma once
 
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <span>
 #include <variant>
 #include <vector>
 
-namespace genesis {
+#include "genesis/features.hpp"
 
-using EventId = int32_t;
-inline constexpr EventId kNoEvent = -1;
+namespace genesis {
 
 enum class GroundRule : uint8_t {
     None, Cliff, Massif, Swamp, Beach, Desert, Forest, Hills, Grassland
@@ -48,8 +46,51 @@ struct SnowFormed {
     float requiredPrecipitation = 0.0f;
 };
 
+struct DrainageCalculated {
+    double threshold = 0.0;
+};
+
+struct RiverFormed {
+    int32_t cell = -1;
+    int32_t to = -1;
+    double flow = 0.0;
+};
+
+struct ResourceFound {
+    int32_t cell = -1;
+    Resource kind = Resource::None;
+};
+
+struct SettlementFounded {
+    int32_t cell = -1;
+    float score = 0.0f;
+    float water = 0.0f;
+    float resources = 0.0f;
+    float land = 0.0f;
+    float crossing = 0.0f;
+};
+
+struct TradeRequested {
+    int32_t buyer = -1;
+    Resource goods = Resource::None;
+};
+
+struct RoadBuilt {
+    int32_t from = -1;
+    int32_t to = -1;
+    Resource goods = Resource::None;
+    double cost = 0.0;
+};
+
+struct SupplyArranged {
+    int32_t buyer = -1;
+    int32_t supplier = -1;
+    Resource goods = Resource::None;
+};
+
 using EventData = std::variant<ReliefFormed, WaterClassified, AtmosphereCalculated,
-                               LandAssessed, GroundChosen, SnowFormed>;
+                               DrainageCalculated, RiverFormed, LandAssessed, GroundChosen, SnowFormed,
+                               ResourceFound, SettlementFounded, TradeRequested, RoadBuilt, SupplyArranged>;
 
 struct Event {
     EventData data;
@@ -61,11 +102,13 @@ public:
     CausalLog() = default;
     explicit CausalLog(int32_t cells);
 
-    EventId append(EventData data, std::initializer_list<EventId> because = {});
+    EventId append(EventData data, std::vector<EventId> because = {});
 
     [[nodiscard]] std::span<const Event> events() const { return events_; }
     [[nodiscard]] EventId groundEventAt(int32_t cell) const { return cells_[cell].ground; }
     [[nodiscard]] EventId snowEventAt(int32_t cell) const { return cells_[cell].snow; }
+    [[nodiscard]] EventId riverEventAt(int32_t cell) const { return cells_[cell].river; }
+    [[nodiscard]] EventId resourceEventAt(int32_t cell) const { return cells_[cell].resource; }
     [[nodiscard]] GroundRule groundRuleAt(int32_t cell) const;
 
 private:
@@ -73,6 +116,8 @@ private:
     struct CellEvents {
         EventId ground = kNoEvent;
         EventId snow = kNoEvent;
+        EventId river = kNoEvent;
+        EventId resource = kNoEvent;
     };
 
     std::vector<Event> events_;

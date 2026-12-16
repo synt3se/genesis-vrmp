@@ -114,18 +114,14 @@ void showMapError(const std::string& message) {
     ImGui::TextWrapped("%s", message.c_str());
 }
 
-void waterLegend(std::size_t riverSegments, bool isSnapshot) {
+void waterLegend(std::size_t riverSegments) {
     if (!ImGui::CollapsingHeader("Вода на карте", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::TextUnformatted("Синим — море, бирюзовым — озёра.");
     ImGui::TextUnformatted("Чем темнее вода, тем глубже.");
-    if (isSnapshot) {
-        ImGui::TextUnformatted("Голубые линии — реки.");
-        ImGui::Text("Речных отрезков: %zu", riverSegments);
-    } else {
-        ImGui::TextWrapped("В этой карте нет данных о руслах.");
-    }
+    ImGui::TextUnformatted("Голубые линии — реки.");
+    ImGui::Text("Речных отрезков: %zu", riverSegments);
 }
 
 void elevationLegend(std::optional<float> level) {

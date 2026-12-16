@@ -1,6 +1,6 @@
 #include "doctest.h"
 
-#include "genesis/grid.hpp"
+#include "genesis/world.hpp"
 #include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
@@ -46,6 +46,18 @@ TEST_CASE("При развороте речного отрезка русло с
     map.rivers = {{0, 1, 1.0f}};
     paintRivers(forward, VisualMap{map}, true);
     CHECK(forward.pixels != reverse.pixels);
+}
+
+TEST_CASE("Река на границе доходит до края изображения") {
+    World world;
+    world.size = {3, 3};
+    world.terrain.elevation.assign(9, .5f);
+    world.hydro.rivers.push_back({1, -1, 1.0f});
+    PixelImage image{24, 24, std::vector<Pixel>(24 * 24)};
+    const auto original = image.pixels[12];
+    paintRivers(image, VisualMap{world}, true);
+    CHECK(image.pixels[12] != original);
+    CHECK(image.pixels[idx(12, 12, 24)] == original);
 }
 
 } // namespace genesis

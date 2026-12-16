@@ -39,8 +39,9 @@ public:
 class SiteStage final : public Stage {
 public:
     void apply(World& world, GenContext& context) const override {
-        world.land = inspectLand(world.size, world.terrain, world.water, world.atmosphere);
-        context.land = world.log.append(LandAssessed{}, {context.terrain, context.water, context.atmosphere});
+        world.land = inspectLand(world.size, world.terrain, world.water, world.atmosphere, world.hydro);
+        context.land = world.log.append(LandAssessed{}, {context.terrain, context.water,
+                                                          context.atmosphere, context.hydrology});
     }
 };
 
@@ -105,9 +106,15 @@ World Pipeline::run(uint64_t seed) const {
     const TerrainStage terrain;
     const WaterStage water;
     const AtmosphereStage atmosphere;
+    const HydrologyStage hydrology;
     const SiteStage site;
     const BiomeStage biomes;
-    const Stage* const stages[] = {&terrain, &water, &atmosphere, &site, &biomes};
+    const ResourceStage resources;
+    const SettlementStage settlements;
+    const TradeStage trade;
+    const RoadStage roads;
+    const Stage* const stages[] = {&terrain, &water, &atmosphere, &hydrology, &site, &biomes,
+                                   &resources, &settlements, &trade, &roads};
     for (const Stage* stage : stages) {
         stage->apply(world, context);
     }

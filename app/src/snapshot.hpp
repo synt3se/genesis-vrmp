@@ -5,22 +5,9 @@
 #include <vector>
 
 #include "genesis/biome.hpp"
+#include "genesis/features.hpp"
 
 namespace genesis {
-
-enum class Resource : uint8_t { None, Ore, Fish, Timber, Stone };
-
-inline constexpr int kResourceCount = static_cast<int>(Resource::Stone) + 1;
-
-struct RiverSegment {
-    int32_t from = 0;
-    int32_t to = 0;
-    float width = 0.0f;
-};
-
-struct RoadPath {
-    std::vector<int32_t> cells;
-};
 
 // Формат v1 хранит видимую поверхность. Восстановить по ней климат и причины нельзя.
 struct Snapshot {

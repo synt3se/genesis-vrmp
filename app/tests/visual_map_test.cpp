@@ -5,6 +5,7 @@
 
 #include "genesis/generation.hpp"
 #include "genesis/grid.hpp"
+#include "render/road_crossings.hpp"
 #include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
@@ -89,6 +90,23 @@ TEST_CASE("Обрыв снимка не заменяет открытую кар
     std::istringstream input{"GENESIS_VISUAL_MAP 1 world 1 1 99 0.3 0.4 cells 1 0.1 0 0.3 0"};
     CHECK_FALSE(readSnapshot(input, shown));
     CHECK(shown.seed == 123);
+}
+
+TEST_CASE("Карта использует реки, промыслы, деревни и мосты прямо из мира") {
+    const auto result = generateWorld({.seed = 2});
+    const auto& world = std::get<GenerationOutcome>(result).world;
+    const VisualMap map{world};
+    REQUIRE_FALSE(map.roads.empty());
+    CHECK(map.cities.data() == world.cities.data());
+    CHECK(map.rivers.data() == world.hydro.rivers.data());
+    CHECK(map.roads.data() == world.roads.data());
+    CHECK(map.resource.data() == world.resource.data());
+    const auto crossings = findRoadCrossings(map);
+    REQUIRE_FALSE(crossings.empty());
+    for (const auto& bridge : crossings) {
+        const auto cell = idx(static_cast<int32_t>(bridge.x), static_cast<int32_t>(bridge.y), map.width);
+        CHECK(world.hydro.isRiver(cell));
+    }
 }
 
 } // namespace genesis

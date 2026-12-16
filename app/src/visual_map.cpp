@@ -8,7 +8,8 @@ namespace genesis {
 
 VisualMap::VisualMap(const World& world)
     : width(world.size.width), height(world.size.height), seed(world.seed), level(world.water.level()),
-      elevation(world.terrain.elevation), world_(&world) {}
+      elevation(world.terrain.elevation), resource(world.resource), cities(world.cities),
+      roads(world.roads), rivers(world.hydro.rivers), world_(&world) {}
 
 VisualMap::VisualMap(const Snapshot& snapshot)
     : width(snapshot.width), height(snapshot.height), seed(snapshot.seed), level(snapshot.seaLevel),

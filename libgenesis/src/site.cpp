@@ -28,29 +28,41 @@ struct Neighbors {
     int32_t source = -1;
 };
 
-Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBodies& water, int32_t cell) {
+Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBodies& water,
+                           const Hydrology& hydro, int32_t cell) {
     const float z = terrain.elevation[cell];
-    const auto level = water.level();
-    const bool lowBank = level && z - *level <= .02f;
+    // У реки местная отметка берега, даже когда на карте нет озёр.
+    const auto reachesBank = [&](int32_t source) {
+        if (water.at(source) == WaterKind::Lake) {
+            return z - *water.level() <= .02f;
+        }
+        return hydro.isRiver(source) && std::abs(z - terrain.elevation[source]) <= .02f;
+    };
     Neighbors result;
+    if (hydro.isRiver(cell)) {
+        result.source = cell;
+        result.influence = 1.0f;
+    }
     for (const int32_t neighbor : neighbors4(size, cell)) {
         if (neighbor < 0) {
             continue;
         }
         result.slope = std::max(result.slope, std::abs(z - terrain.elevation[neighbor]));
 
-        // Влажная полоса тянется на две клетки по низкому берегу, но не вверх по обрыву.
-        if (!lowBank || result.influence == 1.0f) {
+        // Берём ближайший источник. В месте слияния рек бонус не складывается.
+        if (result.influence == 1.0f) {
             continue;
         }
-        const WaterKind kind = water.at(neighbor);
-        if (kind == WaterKind::Lake) {
+        if (reachesBank(neighbor)) {
             result.influence = 1.0f;
             result.source = neighbor;
-        } else if (kind == WaterKind::Dry && result.source == -1) {
-            result.source = water.neighbor(neighbor, WaterKind::Lake);
-            if (result.source != -1) {
-                result.influence = .5f;
+        } else if (water.at(neighbor) == WaterKind::Dry && result.source == -1) {
+            for (const int32_t other : neighbors4(size, neighbor)) {
+                if (other >= 0 && reachesBank(other)) {
+                    result.source = other;
+                    result.influence = .5f;
+                    break;
+                }
             }
         }
     }
@@ -60,7 +72,7 @@ Neighbors inspectNeighbors(GridSize size, const Terrain& terrain, const WaterBod
 } // namespace
 
 LandConditions inspectLand(GridSize size, const Terrain& terrain, const WaterBodies& water,
-                           const Atmosphere& atmosphere) {
+                           const Atmosphere& atmosphere, const Hydrology& hydro) {
     LandConditions land;
     land.slope.resize(size.area());
     land.relief.resize(size.area());
@@ -73,7 +85,7 @@ LandConditions inspectLand(GridSize size, const Terrain& terrain, const WaterBod
         }
         const int32_t x = cellX(i, size.width);
         const int32_t y = cellY(i, size.width);
-        const auto neighbors = inspectNeighbors(size, terrain, water, i);
+        const auto neighbors = inspectNeighbors(size, terrain, water, hydro, i);
         land.slope[i] = neighbors.slope;
         land.relief[i] = localRelief(size, terrain, x, y);
         land.freshwaterInfluence[i] = neighbors.influence;

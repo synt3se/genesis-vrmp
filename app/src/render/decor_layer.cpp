@@ -112,7 +112,9 @@ std::vector<uint8_t> blockedCells(const VisualMap& map) {
     }
     for (const auto& river : map.rivers) {
         blocked[river.from] = 1;
-        blocked[river.to] = 1;
+        if (river.to >= 0) {
+            blocked[river.to] = 1;
+        }
     }
     for (const auto city : map.cities) {
         blocked[city] = 1;

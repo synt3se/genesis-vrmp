@@ -28,7 +28,7 @@ struct LandConditions {
     std::vector<float> relief;
     std::vector<float> moisture;
     std::vector<float> freshwaterInfluence;
-    std::vector<int32_t> freshwaterSource;  // Индекс клетки озера или -1, если берег не увлажнён.
+    std::vector<int32_t> freshwaterSource;  // Источник влаги на реке или озере, иначе -1.
 };
 
 struct BiomeMap {
@@ -45,8 +45,17 @@ struct World {
     Terrain terrain;
     WaterBodies water;
     Atmosphere atmosphere;
+    Hydrology hydro;
     LandConditions land;
     BiomeMap biomes;
+    std::vector<Resource> resource;
+    std::vector<int32_t> patch;  // Минимальный индекс клетки участка, -1 при отсутствии ресурса.
+
+    // Номер деревни служит индексом и для координат карты, и для данных о промысле.
+    std::vector<int32_t> cities;
+    std::vector<Settlement> settlements;
+    std::vector<Trade> trades;
+    std::vector<RoadPath> roads;
     CausalLog log;
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }

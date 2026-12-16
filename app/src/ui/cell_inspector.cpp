@@ -20,9 +20,57 @@ int cityNumber(const VisualMap& map, int32_t cell) {
     return it == map.cities.end() ? 0 : static_cast<int>(it - map.cities.begin()) + 1;
 }
 
+const char* resourceName(Resource kind) {
+    return kResourceNames[static_cast<std::size_t>(kind)];
+}
+
+void explainSettlement(const World& world, int number) {
+    const auto& village = world.settlements[number - 1];
+    const auto& event = world.log.events()[village.event];
+    const auto& reason = std::get<SettlementFounded>(event.data);
+    ImGui::Text("Оценка места %.2f из 1", reason.score);
+    ImGui::TextWrapped("Вода %.2f, ресурсы %.2f, земля %.2f, переправа %.2f.",
+                       reason.water, reason.resources, reason.land, reason.crossing);
+    ImGui::Text("Промысел: %s", resourceName(village.specialty));
+    for (std::size_t i = 1; i < village.stock.size(); ++i) {
+        if (village.stock[i]) {
+            ImGui::Text("%s: %d уч.", kResourceNames[i], village.stock[i]);
+        }
+    }
+    if (village.demand == Resource::None) {
+        ImGui::TextWrapped("Нет потребности в поставках.");
+    }
+    for (const auto& trade : world.trades) {
+        if (trade.buyer == number - 1) {
+            ImGui::Text("Спрос: %s", resourceName(trade.goods));
+            if (trade.supplier < 0) {
+                ImGui::TextWrapped("Нет доступного поставщика.");
+            } else {
+                ImGui::Text("Поставщик: %s", world.settlements[trade.supplier].name.c_str());
+            }
+        }
+    }
+}
+
+void explainRoad(const World& world, const RoadPath& road) {
+    const auto& cause = std::get<RoadBuilt>(world.log.events()[road.event].data);
+    const auto& seller = world.settlements[cause.to];
+    const auto& buyer = world.settlements[cause.from];
+    const auto goods = static_cast<std::size_t>(cause.goods);
+    ImGui::TextWrapped("Дорога нужна для поставки ресурса «%s».", resourceName(cause.goods));
+    ImGui::Text("Поставщик: %s (%d уч.)", seller.name.c_str(), seller.stock[goods]);
+    ImGui::Text("Покупатель: %s (%d уч.)", buyer.name.c_str(), buyer.stock[goods]);
+    ImGui::Text("Стоимость прокладки %.1f", cause.cost);
+}
+
 void cellDetails(const VisualMap& map, int32_t cell) {
+    const World* world = map.generatedWorld();
     if (const int number = cityNumber(map, cell)) {
-        ImGui::Text("Поселение %d", number);
+        if (world) {
+            ImGui::Text("%s · №%d", world->settlements[number - 1].name.c_str(), number);
+        } else {
+            ImGui::Text("Поселение %d", number);
+        }
     }
     if (map.resource.size() == map.elevation.size()) {
         const auto kind = static_cast<std::size_t>(map.resource[cell]);
@@ -37,9 +85,11 @@ void cellDetails(const VisualMap& map, int32_t cell) {
         ImGui::Text("Глубина %.3f", map.waterDepthAt(cell));
         return;
     }
-    const World* world = map.generatedWorld();
     if (!world) {
         return;
+    }
+    if (world->hydro.isRiver(cell)) {
+        ImGui::Text("Река, поток %.1f", world->hydro.flow[cell]);
     }
     if (map.biomeAt(cell) == Biome::Snow) {
         ImGui::Text("Под снегом: %s", kBiomeNames[static_cast<std::size_t>(world->groundAt(cell))]);
@@ -66,7 +116,7 @@ void explainLand(const CausalLog& log, int32_t cell) {
                            ground.elevation, ground.uplift);
         break;
     case GroundRule::Swamp:
-        ImGui::TextWrapped("У озера почва на пологом берегу насыщена влагой.");
+        ImGui::TextWrapped("На пологом участке у пресной воды почва насыщена влагой.");
         break;
     case GroundRule::Beach:
         ImGui::TextWrapped("Пляж сформировался на низком пологом берегу моря.");
@@ -98,10 +148,23 @@ void explainLand(const CausalLog& log, int32_t cell) {
 
 } // namespace
 
-void transportSection(const VisualMap& map, int& roadNumber) {
-    if (map.roads.empty() && map.cities.empty()) { return; }
+void transportSection(const VisualMap& map, int& roadNumber, int32_t requested) {
+    if (!requested && map.roads.empty() && map.cities.empty()) { return; }
     if (!ImGui::CollapsingHeader("Пути и поселения", ImGuiTreeNodeFlags_DefaultOpen)) { return; }
     ImGui::Text("Поселений: %zu   Дорог: %zu", map.cities.size(), map.roads.size());
+    if (static_cast<int32_t>(map.cities.size()) < requested) {
+        ImGui::TextWrapped("Из %d запрошенных поселений удалось разместить %zu.", requested,
+                           map.cities.size());
+    }
+    if (const auto* world = map.generatedWorld()) {
+        const auto count = std::count_if(world->trades.begin(), world->trades.end(),
+                                         [](const Trade& trade) { return trade.supplier >= 0; });
+        if (world->trades.empty()) {
+            ImGui::TextWrapped("Спроса на поставки нет.");
+        } else {
+            ImGui::Text("Поставок: %zu из %zu", static_cast<std::size_t>(count), world->trades.size());
+        }
+    }
     if (map.roads.empty()) { return; }
 
     ImGui::SetNextItemWidth(-1.0f);
@@ -118,7 +181,12 @@ void transportSection(const VisualMap& map, int& roadNumber) {
         ImGui::EndCombo();
     }
     if (roadNumber == 0) { return; }
-    const auto& road = map.roads[roadNumber - 1].cells;
+    const auto& path = map.roads[roadNumber - 1];
+    if (const auto* world = map.generatedWorld()) {
+        explainRoad(*world, path);
+        return;
+    }
+    const auto& road = path.cells;
     // Снимок хранит клетки концов. Связь с поселением показываем только при совпадении клетки.
     const int start = cityNumber(map, road.front());
     const int end = cityNumber(map, road.back());
@@ -145,6 +213,23 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     if (!world) {
         return;
     }
+    if (const int number = cityNumber(map, selectedCell)) {
+        explainSettlement(*world, number);
+    } else {
+        // По общей трассе могут идти несколько поставок. Детали каждой дороги доступны в списке выше.
+        for (std::size_t i = 0; i < world->roads.size(); ++i) {
+            const auto& road = world->roads[i];
+            if (std::find(road.cells.begin(), road.cells.end(), selectedCell) == road.cells.end()) {
+                continue;
+            }
+            const auto& cause = std::get<RoadBuilt>(world->log.events()[road.event].data);
+            ImGui::TextWrapped("№%zu  %s → %s · %s", i + 1, world->settlements[cause.to].name.c_str(),
+                               world->settlements[cause.from].name.c_str(), resourceName(cause.goods));
+        }
+    }
+    if (world->patch[selectedCell] >= 0) {
+        ImGui::Text("Промысловый участок №%d", world->patch[selectedCell]);
+    }
     if (world->isWater(selectedCell)) {
         ImGui::TextWrapped("%s", world->isOcean(selectedCell)
             ? "Море соединено с краем карты через соседние по стороне клетки воды."
@@ -153,8 +238,11 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     }
     explainLand(world->log, selectedCell);
     const int32_t source = world->land.freshwaterSource[selectedCell];
-    if (source >= 0) {
-        ImGui::TextWrapped("Берег увлажняет озеро у клетки (%d, %d).",
+    if (world->hydro.isRiver(selectedCell)) {
+        ImGui::TextWrapped("Поток из водосбора достиг порога %.0f.", kRiverFlow);
+    } else if (source >= 0) {
+        const char* kind = world->hydro.isRiver(source) ? "река" : "озеро";
+        ImGui::TextWrapped("Берег увлажняет %s у клетки (%d, %d).", kind,
                            cellX(source, map.width), cellY(source, map.width));
     }
 }

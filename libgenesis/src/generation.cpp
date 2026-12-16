@@ -22,6 +22,7 @@ std::optional<InputError> validate(const WorldSpec& spec) {
     check("width", spec.width, limits::side);
     check("height", spec.height, limits::side);
     check("waterFraction", spec.waterFraction, limits::waterFraction);
+    check("cityCount", spec.cityCount, limits::cityCount);
     check("terrain.lowlandFrequency", spec.terrain.lowlandFrequency, limits::lowlandFrequency);
     check("terrain.ridgeFrequency", spec.terrain.ridgeFrequency, limits::ridgeFrequency);
     check("terrain.erosionFrequency", spec.terrain.erosionFrequency, limits::erosionFrequency);

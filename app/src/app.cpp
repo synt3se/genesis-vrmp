@@ -41,17 +41,13 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
     if (const auto atlas = loadTerrainAtlas()) {
         terrainPainter_ = TerrainPainter{*atlas};
     }
+    resources_.loadSymbols(renderer);
+    mapView_.loadCitySymbol(renderer);
     if (snapshotPath != nullptr) {
         Snapshot snapshot;
         if (!loadDemoMap(snapshotPath, snapshot)) {
             SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
             return false;
-        }
-        if (!snapshot.resource.empty()) {
-            resources_.loadSymbols(renderer);
-        }
-        if (!snapshot.cities.empty()) {
-            mapView_.loadCitySymbol(renderer);
         }
         return showMap(std::move(snapshot));
     }
@@ -224,7 +220,8 @@ void App::drawUi() {
     const auto* transport = visibleTransport(map);
     if (sidebarOpen) {
         if (transport) {
-            transportSection(map, roadNumber_);
+            const auto* shown = std::get_if<GenerationOutcome>(&source_);
+            transportSection(map, roadNumber_, shown ? shown->request.spec.cityCount : 0);
         }
         if (display_.layer == MapLayer::Resources) {
             resources_.drawLegend(mapView_.camera());
@@ -236,7 +233,7 @@ void App::drawUi() {
         } else if (display_.layer == MapLayer::Elevation) {
             elevationLegend(map.level);
         } else if (display_.layer == MapLayer::Water) {
-            waterLegend(map.rivers.size(), !map.generatedWorld());
+            waterLegend(map.rivers.size());
         }
     }
     endSidebar();

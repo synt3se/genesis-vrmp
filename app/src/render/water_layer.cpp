@@ -92,16 +92,30 @@ void paintRivers(PixelImage& image, const VisualMap& map, bool arrows) {
     const auto center = [w, scale](int32_t cell) -> Point {
         return {(cellX(cell, w) + 0.5f) * scale, (cellY(cell, w) + 0.5f) * scale};
     };
+    const auto end = [&](const RiverSegment& river) {
+        if (river.to >= 0) {
+            return center(river.to);
+        }
+        // У сухопутного выхода последний отрезок доходит до границы изображения.
+        Point p = center(river.from);
+        const int x = cellX(river.from, w);
+        if (x == 0 || x == w - 1) {
+            p.x = x == 0 ? 0.0f : static_cast<float>(image.width);
+        } else {
+            p.y = cellY(river.from, w) == 0 ? 0.0f : static_cast<float>(image.height);
+        }
+        return p;
+    };
     // Сначала соединяем все русла, затем рисуем стрелки поверх целой сети.
     for (const RiverSegment& river : map.rivers) {
         const float width = std::clamp(river.width, 0.5f, 3.4f);
         const float radius = std::max(0.71f, (0.5f + width * 0.55f) * scale / 8.0f);
-        stroke(image, center(river.from), center(river.to), radius, kRiver);
+        stroke(image, center(river.from), end(river), radius, kRiver);
     }
     if (!arrows || scale < 6) { return; }
     for (const RiverSegment& river : map.rivers) {
         const Point a = center(river.from);
-        const Point b = center(river.to);
+        const Point b = end(river);
         const float dx = b.x - a.x;
         const float dy = b.y - a.y;
         const Point tip{a.x + 0.75f * dx, a.y + 0.75f * dy};

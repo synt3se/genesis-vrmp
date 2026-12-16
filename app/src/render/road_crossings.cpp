@@ -10,7 +10,7 @@
 #include <numeric>
 #include <utility>
 
-#include "genesis/grid.hpp"
+#include "genesis/world.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -52,12 +52,16 @@ bool RoadCrossing::onRoad(int roadNumber) const {
 std::vector<RoadCrossing> findRoadCrossings(const VisualMap& map) {
     const int width = map.width;
     const int height = map.height;
-    if (width <= 0 || height <= 0 || map.roads.empty() || map.rivers.empty()) { return {}; }
+    if (width <= 0 || height <= 0 || map.roads.empty()) { return {}; }
+    const World* world = map.generatedWorld();
 
-    std::vector<uint8_t> riverRays(static_cast<std::size_t>(width) * height);
-    for (const auto& river : map.rivers) {
-        riverRays[river.from] |= 1 << ray(river.from, river.to, width);
-        riverRays[river.to] |= 1 << ray(river.to, river.from, width);
+    std::vector<uint8_t> riverRays;
+    if (!world) {
+        riverRays.resize(static_cast<std::size_t>(width) * height);
+        for (const auto& river : map.rivers) {
+            riverRays[river.from] |= 1 << ray(river.from, river.to, width);
+            riverRays[river.to] |= 1 << ray(river.to, river.from, width);
+        }
     }
 
     std::map<CrossingKey, std::vector<int>> routes;
@@ -78,6 +82,14 @@ std::vector<RoadCrossing> findRoadCrossings(const VisualMap& map) {
             const int a = road[j - 1], b = road[j];
             const int ax = cellX(a, width), ay = cellY(a, width);
             const int bx = cellX(b, width), by = cellY(b, width);
+            // У сгенерированной дороги каждый шаг через русло уже проверен при прокладке.
+            // Снимку без модели стока остаётся геометрическая проверка.
+            if (world) {
+                if (j + 1 < road.size() && world->hydro.isRiver(b)) {
+                    add(2 * bx + 1, 2 * by + 1, a, road[j + 1], number);
+                }
+                continue;
+            }
             if (ax != bx && ay != by) {
                 // Проверяем вторую диагональ квадрата. У двух пересекающихся рёбер нет общей клетки.
                 const int c = idx(bx, ay, width), d = idx(ax, by, width);
