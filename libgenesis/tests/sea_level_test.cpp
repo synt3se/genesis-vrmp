@@ -87,15 +87,36 @@ TEST_CASE("Глубина моря и озера измеряется от об�
 }
 
 TEST_CASE("У сгенерированной карты граница воды совпадает с берегом сплайна") {
-    const World world = generatedWorld({}, 42);
-    REQUIRE(world.water.level() == kCoastHeight);
+    WorldSpec spec;
+    auto& s = spec.terrain.splines;
+    SUBCASE("Исходный берег") {
+        REQUIRE(s.coastContinentalness() == kCoastContinentalness);
+        REQUIRE(s.coastHeight() == kCoastHeight);
+    }
+    SUBCASE("Берег перемещён по обеим осям") {
+        s.continentalness[s.coastIndex] = -.06f;
+        s.setHeight(s.coastIndex, 1, 2, .25f);
+        REQUIRE(s.coastHeight() == .25f);
+    }
+    SUBCASE("Дно совпадает с нулевой поверхностью") {
+        for (std::size_t c = 0; c <= s.coastIndex; ++c) {
+            s.setHeight(c, 4, 4, 0.f);
+        }
+    }
+    const float shore = s.coastContinentalness();
+    const float level = s.coastHeight();
+    CHECK(terrainHeight({std::nextafter(shore, -1.f), 1.f, -1.f}, s) <= level);
+    CHECK(terrainHeight({shore, 1.f, -1.f}, s) == level);
+    CHECK(terrainHeight({std::nextafter(shore, 1.f), 1.f, -1.f}, s) > level);
+    const World world = generatedWorld(spec, 42);
+    REQUIRE(world.water.level() == level);
     int32_t wet = 0;
     for (int32_t cell = 0; cell < world.size.area(); ++cell) {
         const auto c = world.terrain.samples[cell].continentalness;
         const float h = world.terrain.elevation[cell];
-        REQUIRE(world.isWater(cell) == (c <= kCoastContinentalness));
-        REQUIRE(world.isWater(cell) == (h <= kCoastHeight));
-        REQUIRE(world.waterDepthAt(cell) == (world.isWater(cell) ? kCoastHeight - h : 0.f));
+        REQUIRE(world.isWater(cell) == (c <= shore));
+        REQUIRE(world.isWater(cell) == (h <= level));
+        REQUIRE(world.waterDepthAt(cell) == (world.isWater(cell) ? level - h : 0.f));
         wet += world.isWater(cell);
     }
     CHECK(wet > 0);

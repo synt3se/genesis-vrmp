@@ -44,19 +44,45 @@ bool isKeyboardEvent(Uint32 type) {
     return type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP || type == SDL_EVENT_TEXT_INPUT;
 }
 
+bool initBackends(SDL_Window* window, SDL_Renderer* renderer) {
+    if (!ImGui_ImplSDL3_InitForSDLRenderer(window, renderer)) {
+        return false;
+    }
+    if (!ImGui_ImplSDLRenderer3_Init(renderer)) {
+        ImGui_ImplSDL3_Shutdown();
+        return false;
+    }
+    // Захват мыши общий для всех окон. Иначе второй NewFrame сбросит захват
+    // первого при перетаскивании точки за пределы редактора.
+    ImGui_ImplSDL3_SetMouseCaptureMode(ImGui_ImplSDL3_MouseCaptureMode_Disabled);
+    SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "1");
+    return true;
+}
+
 } // namespace
 
 ImGuiLayer::~ImGuiLayer() {
-    if (initialized_) {
-        ImGui_ImplSDLRenderer3_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
+    if (!context_) {
+        return;
     }
+    auto* previous = ImGui::GetCurrentContext();
+    makeCurrent();
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::SetCurrentContext(previous);
+    ImGui::DestroyContext(context_);
+}
+
+void ImGuiLayer::makeCurrent() const {
+    ImGui::SetCurrentContext(context_);
 }
 
 bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    auto* context = ImGui::CreateContext();
+    // При создании второго контекста ImGui оставляет активным первый.
+    auto* previous = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(context);
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::StyleColorsDark();
     const float scale = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(window));
@@ -65,20 +91,18 @@ bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     style.FontScaleDpi = scale;
     loadFont();
 
-    if (!ImGui_ImplSDL3_InitForSDLRenderer(window, renderer)) {
-        ImGui::DestroyContext();
+    const bool ready = initBackends(window, renderer);
+    ImGui::SetCurrentContext(previous);
+    if (!ready) {
+        ImGui::DestroyContext(context);
         return false;
     }
-    if (!ImGui_ImplSDLRenderer3_Init(renderer)) {
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
-        return false;
-    }
-    initialized_ = true;
+    context_ = context;
     return true;
 }
 
 bool ImGuiLayer::handleEvent(const SDL_Event& event) {
+    makeCurrent();
     ImGui_ImplSDL3_ProcessEvent(&event);
     const ImGuiIO& io = ImGui::GetIO();
     return (isMouseEvent(event.type) && io.WantCaptureMouse) ||
@@ -86,6 +110,7 @@ bool ImGuiLayer::handleEvent(const SDL_Event& event) {
 }
 
 void ImGuiLayer::beginFrame() {
+    makeCurrent();
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

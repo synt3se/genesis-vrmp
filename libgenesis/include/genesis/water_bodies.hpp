@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "genesis/grid.hpp"
+#include "genesis/terrain_splines.hpp"
 
 namespace genesis {
 
@@ -15,7 +16,7 @@ enum class WaterKind : uint8_t { Dry, Lake, Ocean };
 class WaterBodies {
 public:
     WaterBodies() = default;
-    WaterBodies(GridSize size, std::span<const float> elevation);
+    WaterBodies(GridSize size, std::span<const float> elevation, const TerrainSplines& splines = {});
 
     [[nodiscard]] std::optional<float> level() const { return level_; }
     [[nodiscard]] WaterKind at(int32_t cell) const { return cells_[cell]; }

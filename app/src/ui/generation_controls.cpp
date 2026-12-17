@@ -34,7 +34,7 @@ bool terrainControls(TerrainSettings& t) {
 
 } // namespace
 
-bool generationSection(GenerationRequest& request) {
+bool generationSection(GenerationRequest& request, bool& openSplines) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
@@ -48,6 +48,7 @@ bool generationSection(GenerationRequest& request) {
                        kCellSizeMeters, kCellSizeMeters);
     if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= terrainControls(spec.terrain);
+        openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));
         ImGui::TreePop();
     }
     if (ImGui::SmallButton("Сбросить настройки")) {

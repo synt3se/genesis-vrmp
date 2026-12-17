@@ -4,12 +4,11 @@
 #include <queue>
 
 #include "genesis/grid.hpp"
-#include "genesis/sea_level.hpp"
 
 namespace genesis {
 
-WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation)
-    : size_(size), level_(kCoastHeight),
+WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, const TerrainSplines& splines)
+    : size_(size), level_(splines.coastHeight()),
       cells_(elevation.size(), WaterKind::Dry) {
     const int32_t w = size.width;
     const int32_t h = size.height;

@@ -57,6 +57,48 @@ TEST_CASE("Ошибка запроса сообщает поле с недопу
     }
 }
 
+TEST_CASE("Сплайны требуют упорядоченных узлов и однозначной границы воды") {
+    WorldSpec spec;
+    auto& s = spec.terrain.splines;
+    SUBCASE("Неподвижные концы осей") {
+        s.continentalness.front() = -.99f;
+        checkInvalid(spec, "terrain.splines.continentalness");
+        s.continentalness.front() = -1.f;
+        s.erosion.back() = .99f;
+        checkInvalid(spec, "terrain.splines.erosion");
+    }
+    SUBCASE("Конечные возрастающие координаты") {
+        for (const float x : {s.peaksValleys[1], -.8f, std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity()}) {
+            s.peaksValleys[2] = x;
+            checkInvalid(spec, "terrain.splines.peaksValleys");
+        }
+    }
+    SUBCASE("Дно и берег не зависят от эрозии и P&V") {
+        for (std::size_t c = 0; c <= s.coastIndex; ++c) {
+            s.heights[c][4][4] = .1f;
+            checkInvalid(spec, "terrain.splines.heights");
+            s.setHeight(c, 0, 0, s.heights[c][0][0]);
+        }
+    }
+    SUBCASE("Высота дна от нуля до уровня воды") {
+        for (const float h : {-.01f, s.coastHeight() + .01f}) {
+            s.setHeight(2, 0, 0, h);
+            checkInvalid(spec, "terrain.splines.heights");
+        }
+    }
+    SUBCASE("Высота берега ниже единицы") {
+        s.setHeight(s.coastIndex, 0, 0, 1.f);
+        checkInvalid(spec, "terrain.splines.heights");
+    }
+    SUBCASE("Суша строго выше берега и не выше единицы") {
+        for (const float h : {s.coastHeight(), 1.01f, std::numeric_limits<float>::quiet_NaN()}) {
+            s.setHeight(7, 4, 4, h);
+            checkInvalid(spec, "terrain.splines.heights");
+        }
+    }
+}
+
 TEST_CASE("Результат хранит исходный запрос, фактический seed и версию правил") {
     GenerationRequest request;
     request.spec.width = 32;

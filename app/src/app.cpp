@@ -52,6 +52,20 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_QUIT) {
         return SDL_APP_SUCCESS;
     }
+    const auto* target = SDL_GetWindowFromEvent(&event);
+    if (target != window_.get()) {
+        if (target && splineWindow_ && target == splineWindow_->window()) {
+            const bool close = splineWindow_->handleEvent(event);
+            imgui_.makeCurrent();
+            if (close) {
+                splineWindow_.reset();
+            }
+        }
+        return SDL_APP_CONTINUE;
+    }
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+        return SDL_APP_SUCCESS;
+    }
     if (imgui_.handleEvent(event)) {
         if (event.type == SDL_EVENT_MOUSE_MOTION) {
             mapView_.clearHover();
@@ -59,7 +73,7 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
         return SDL_APP_CONTINUE;
     }
     if (event.type == SDL_EVENT_KEY_DOWN) {
-        if (event.key.key == SDLK_ESCAPE) {
+        if (event.key.key == SDLK_ESCAPE && !event.key.repeat) {
             return SDL_APP_SUCCESS;
         }
         if (event.key.key == SDLK_SPACE) {
@@ -76,6 +90,12 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
 }
 
 void App::iterate() {
+    if (splineWindow_) {
+        auto request = std::get<WorldGenerator>(source_).request();
+        if (splineWindow_->draw(splineEditor_, request.spec.terrain.splines)) {
+            regenerate(request);
+        }
+    }
     imgui_.beginFrame();
     drawUi();
 
@@ -153,15 +173,25 @@ bool App::paintBackground(const VisualMap& map) {
     return mapView_.setBackground(renderer_.get(), std::move(image));
 }
 
+void App::openSplineWindow() {
+    if (splineWindow_) {
+        splineWindow_->raise();
+    } else if (!splineWindow_.emplace().init(window_.get())) {
+        splineWindow_.reset();
+        error_ = "Не удалось открыть окно редактора сплайнов.";
+    }
+}
+
 void App::drawControls() {
     const MapDisplay previousDisplay = display_;
     const auto* shown = std::get_if<WorldGenerator>(&source_);
-    const bool displayChanged = viewSection(display_, shown != nullptr);
+    const bool displayChanged = viewSection(display_, shown ? &shown->request().spec.terrain.splines : nullptr);
     bool worldChanged = false;
+    bool openSplines = false;
     GenerationRequest request;
     if (shown) {
         request = shown->request();
-        worldChanged = generationSection(request);
+        worldChanged = generationSection(request, openSplines);
     } else {
         snapshotInfo(viewOf(source_));
     }
@@ -176,6 +206,9 @@ void App::drawControls() {
             display_ = previousDisplay;
             error_ = "Не удалось показать слой.";
         }
+    }
+    if (openSplines) {
+        openSplineWindow();
     }
     if (!error_.empty()) {
         showMapError(error_);

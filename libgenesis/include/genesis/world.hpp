@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "genesis/grid.hpp"
+#include "genesis/terrain_splines.hpp"
 #include "genesis/water_bodies.hpp"
 
 namespace genesis {
@@ -20,6 +21,7 @@ struct TerrainSample {
 };
 
 [[nodiscard]] float terrainHeight(TerrainSample sample);
+[[nodiscard]] float terrainHeight(TerrainSample sample, const TerrainSplines& splines);
 
 struct Terrain {
     std::vector<float> elevation;

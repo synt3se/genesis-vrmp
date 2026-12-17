@@ -10,6 +10,7 @@ namespace genesis {
 struct MapDisplay;
 struct VisualMap;
 struct GenerationRequest;
+struct TerrainSplines;
 
 // Панель слева на всю высоту окна. Секции рисуются между begin и end, только если begin вернул true.
 // Ширина панели нужна камере до обработки ввода мини-карты в этом же кадре.
@@ -18,8 +19,8 @@ float sidebarWidthInPixels();
 void endSidebar();
 
 // true требует пересчета мира или фонового изображения соответственно.
-bool generationSection(GenerationRequest& request);
-bool viewSection(MapDisplay& display, bool generated);
+bool generationSection(GenerationRequest& request, bool& openSplines);
+bool viewSection(MapDisplay& display, const TerrainSplines* splines);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);
 void waterLegend();

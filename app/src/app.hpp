@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -11,6 +12,8 @@
 #include "render/map_view.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/imgui_layer.hpp"
+#include "ui/spline_editor.hpp"
+#include "ui/spline_window.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -28,6 +31,7 @@ private:
     bool regenerate(const GenerationRequest& request, bool displayChanged = false);
     bool showMap(bool displayChanged);
     bool paintBackground(const VisualMap& map);
+    void openSplineWindow();
     void drawControls();
     void drawUi();
 
@@ -35,6 +39,8 @@ private:
     WindowPtr window_;
     RendererPtr renderer_;
     ImGuiLayer imgui_;
+    SplineEditor splineEditor_;
+    std::optional<SplineWindow> splineWindow_;
 
     MapSource source_;
     MapDisplay display_;

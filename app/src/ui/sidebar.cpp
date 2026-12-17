@@ -2,7 +2,7 @@
 
 #include "imgui.h"
 
-#include "genesis/sea_level.hpp"
+#include "genesis/terrain_splines.hpp"
 #include "map_display.hpp"
 #include "visual_map.hpp"
 
@@ -58,7 +58,7 @@ void endSidebar() {
     ImGui::End();
 }
 
-bool viewSection(MapDisplay& display, bool generated) {
+bool viewSection(MapDisplay& display, const TerrainSplines* splines) {
     ImGui::Checkbox("3D", &display.threeD);
     if (display.threeD) {
         ImGui::SameLine();
@@ -70,13 +70,14 @@ bool viewSection(MapDisplay& display, bool generated) {
         "Континентальность (C)", "Эрозия (E)", "Пики и долины (P&V)"
     };
     // В снимке v2 нет полей шума.
-    const int count = generated ? IM_ARRAYSIZE(layers) : static_cast<int>(MapLayer::Continentalness);
+    const int count = splines ? IM_ARRAYSIZE(layers) : static_cast<int>(MapLayer::Continentalness);
     ImGui::SetNextItemWidth(-1);
     bool changed = ImGui::Combo("##layer", &layer, layers, count);
     display.layer = static_cast<MapLayer>(layer);
-    if (display.layer == MapLayer::Continentalness) {
-        grayscaleLegend("-1  океан", "материк  +1", (kCoastContinentalness + 1.0f) * 0.5f);
-        ImGui::Text("Берег при C = %.2f", kCoastContinentalness);
+    if (display.layer == MapLayer::Continentalness && splines) {
+        const float coast = splines->coastContinentalness();
+        grayscaleLegend("-1  океан", "материк  +1", (coast + 1.0f) * 0.5f);
+        ImGui::Text("Берег при C = %.3f", coast);
     } else if (display.layer == MapLayer::Erosion) {
         grayscaleLegend("-1  слабая", "сильная  +1");
     } else if (display.layer == MapLayer::PeaksValleys) {

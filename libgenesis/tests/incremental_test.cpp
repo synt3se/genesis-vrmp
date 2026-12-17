@@ -52,6 +52,34 @@ TEST_CASE("Смена параметра шума обновляет релье�
     CHECK(generator.world().terrain.elevation.data() == heights);
 }
 
+TEST_CASE("Правка сплайна пересчитывает рельеф и воду по сохранённым шумам") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 42};
+    REQUIRE_FALSE(generator.update(request));
+    const auto& terrain = generator.world().terrain;
+    const auto* samples = terrain.samples.data();
+    const auto before = terrain.elevation;
+    auto& s = request.spec.terrain.splines;
+    SUBCASE("Немонотонный профиль") { s.setHeight(5, 2, 2, .95f); }
+    SUBCASE("Смещение границы воды") { s.continentalness[s.coastIndex] = -.06f; }
+    SUBCASE("Смена высоты берега") { s.setHeight(s.coastIndex, 2, 2, .25f); }
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Terrain, S::Water});
+    CHECK(terrain.samples.data() == samples);
+    CHECK(terrain.elevation != before);
+    CHECK(generator.request().spec.terrain.splines == s);
+    checkFresh(generator);
+
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(generator.changes().empty());
+    auto invalid = request;
+    invalid.spec.terrain.splines.erosion[2] = s.erosion[1];
+    REQUIRE(generator.update(invalid));
+    CHECK(generator.changes().empty());
+    CHECK(generator.request().spec.terrain.splines == s);
+    checkFresh(generator);
+}
+
 TEST_CASE("Смена размеров, несколько правок сразу и неверный запрос не оставляют устаревшие данные") {
     WorldGenerator generator;
     GenerationRequest request{.seed = 2};

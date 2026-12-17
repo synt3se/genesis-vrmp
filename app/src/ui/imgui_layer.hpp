@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+struct ImGuiContext;
+
 namespace genesis {
 
 // Контекст ImGui и его бэкенды для SDL3 и SDL_Renderer
@@ -13,6 +15,7 @@ public:
     ~ImGuiLayer();
 
     bool init(SDL_Window* window, SDL_Renderer* renderer);
+    void makeCurrent() const;
 
     // true, если событие забрал интерфейс и карте его передавать не нужно
     bool handleEvent(const SDL_Event& event);
@@ -21,7 +24,7 @@ public:
     void render(SDL_Renderer* renderer);
 
 private:
-    bool initialized_ = false;
+    ImGuiContext* context_ = nullptr;
 };
 
 } // namespace genesis

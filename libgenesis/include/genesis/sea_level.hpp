@@ -2,7 +2,7 @@
 
 namespace genesis {
 
-// Береговой узел сплайна континентальности задаёт и границу суши, и поверхность воды.
+// Координаты берегового узла по умолчанию. При генерации их задаёт TerrainSplines.
 inline constexpr float kCoastContinentalness = -.18f;
 inline constexpr float kCoastHeight = .30f;
 

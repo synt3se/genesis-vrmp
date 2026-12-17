@@ -31,6 +31,19 @@ TEST_CASE("В глубине материка пики растут на про�
     CHECK(eroded < .5f);
 }
 
+TEST_CASE("Изменённые координаты узлов задают положение профиля по всем трём осям") {
+    TerrainSplines s;
+    s.continentalness[5] = .5f;
+    s.erosion[2] = .2f;
+    s.peaksValleys[2] = .125f;
+    s.setHeight(5, 2, 2, .93f);
+    const TerrainSample point{.5f, .2f, .125f};
+    CHECK(terrainHeight(point, s) == .93f);
+    CHECK(terrainHeight(point) != .93f);
+    CHECK(terrainHeight({.5f, .2f, .32f}, s) == .508f);
+    CHECK(terrainHeight({.5f, .42f, .125f}, s) == .375f);
+}
+
 TEST_CASE("Внутри трёх интервалов высота интерполируется по восьми соседним узлам") {
     // C проходит четверть от .08 до .40, E — половину от -.30 до .05,
     // P&V — три четверти от -.08 до .32. Кубические веса равны 5/32, 1/2 и 27/32.
