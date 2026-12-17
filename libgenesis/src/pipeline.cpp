@@ -79,8 +79,7 @@ bool Pipeline::changed(GenerationStage stage) const {
 void Pipeline::evaluate(const GenerationRequest& request, bool restart) {
     using S = GenerationStage;
     auto& world = result.world;
-    const auto previous = result.request;
-    const auto& old = previous.spec;
+    const auto old = result.request.spec;
     const auto& spec = request.spec;
     const bool resized = spec.width != world.size.width || spec.height != world.size.height;
     const bool newMap = restart || resized || request.seed != world.seed;
@@ -91,15 +90,12 @@ void Pipeline::evaluate(const GenerationRequest& request, bool restart) {
 
     // Узлы перечислены в топологическом порядке. Изменение любого входа
     // распространяется на зависимые узлы за один проход по графу.
-    const auto affected = [&](S stage, std::initializer_list<S> inputs, bool settingsChanged = false,
-                              bool enabled = true, bool wasEnabled = true) {
-        const bool upstream = std::any_of(inputs.begin(), inputs.end(), [&](S s) { return changed(s); });
-        const bool run = enabled && (settingsChanged || upstream || !wasEnabled);
-        const bool clear = !enabled && wasEnabled;
-        if (run || clear) {
-            changes.push_back(stage);
+    const auto affected = [&](S stage, std::initializer_list<S> inputs, bool settingsChanged = false) {
+        if (!settingsChanged && !std::any_of(inputs.begin(), inputs.end(), [&](S s) { return changed(s); })) {
+            return false;
         }
-        return run || clear;
+        changes.push_back(stage);
+        return true;
     };
 
     if (affected(S::Terrain, {}, newMap || spec.terrain != old.terrain)) {
@@ -141,46 +137,6 @@ void Pipeline::evaluate(const GenerationRequest& request, bool restart) {
         context_.land = world.log.append(LandAssessed{}, {context_.terrain, context_.water,
                                                          context_.atmosphere, context_.hydrology});
         buildBiomes(world, context_);
-        afterBiomes_ = world.log.events().size();
-        afterResources_ = afterBiomes_;
-    }
-
-    const auto features = request.features;
-    const auto before = previous.features;
-    if (affected(S::Resources, {S::Biomes, S::Rivers}, false, features.resources, before.resources)) {
-        world.log.truncate(afterBiomes_);
-        if (features.resources) {
-            ResourceStage{}.apply(world, context_);
-        }
-        afterResources_ = world.log.events().size();
-    }
-    // Даже при выключенном промысле деревни и инспектор читают поля каждой клетки.
-    if (!features.resources && (resized || changed(S::Resources))) {
-        world.resource.assign(world.size.area(), Resource::None);
-        world.patch.assign(world.size.area(), -1);
-    }
-    if (affected(S::Villages, {S::Biomes, S::Resources, S::Rivers}, spec.cityCount != old.cityCount,
-                 features.villages, before.villages)) {
-        world.log.truncate(afterResources_);
-        world.cities.clear();
-        world.settlements.clear();
-        if (features.villages) {
-            SettlementStage{}.apply(world, context_);
-        }
-    }
-    const bool market = features.resources && features.villages;
-    const bool hadMarket = before.resources && before.villages;
-    if (affected(S::Trade, {S::Villages}, false, market, hadMarket)) {
-        world.trades.clear();
-        if (market) {
-            TradeStage{}.apply(world, context_);
-        }
-    }
-    if (affected(S::Roads, {S::Trade, S::Relief, S::Rivers}, false, market, hadMarket)) {
-        world.roads.clear();
-        if (market) {
-            RoadStage{}.apply(world, context_);
-        }
     }
 }
 

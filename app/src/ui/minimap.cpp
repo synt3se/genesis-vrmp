@@ -6,7 +6,6 @@
 #include "imgui.h"
 
 #include "cartography/pixel_image.hpp"
-#include "genesis/grid.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -54,12 +53,6 @@ bool Minimap::draw(Camera& camera, const SDL_FRect& viewport, const VisualMap& m
     auto& draw = *ImGui::GetWindowDrawList();
     draw.PushClipRect(lo, hi, true);
     draw.AddImage(reinterpret_cast<ImTextureID>(texture_.get()), lo, hi);
-    for (const int32_t cell : map.cities) {
-        const float x = lo.x + (cellX(cell, width) + 0.5f) * unit;
-        const float y = lo.y + (cellY(cell, width) + 0.5f) * unit;
-        draw.AddRectFilled({x - 2, y - 2}, {x + 2, y + 2}, IM_COL32(50, 37, 29, 255));
-        draw.AddRectFilled({x - 1, y - 1}, {x + 1, y + 1}, IM_COL32(247, 185, 90, 255));
-    }
 
     const auto worldMin = screenToWorld(camera, {viewport.x, viewport.y});
     const auto worldMax = screenToWorld(camera, {viewport.x + viewport.w, viewport.y + viewport.h});

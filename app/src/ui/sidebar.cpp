@@ -23,7 +23,6 @@ void layerSelector(MapLayer& layer, const VisualMap& map) {
     const bool generated = map.generatedWorld() != nullptr;
     const Choice choices[] = {
         {MapLayer::Terrain, "Карта"}, {MapLayer::Elevation, "Высоты"}, {MapLayer::Water, "Вода"},
-        {MapLayer::Resources, "Ресурсы", !map.resource.empty()},
         {MapLayer::Ground, "Земля без снега", generated}, {MapLayer::Temperature, "Температура", generated},
         {MapLayer::Moisture, "Влажность", generated}, {MapLayer::Relief, "Равнины и склоны", generated}
     };
@@ -85,7 +84,7 @@ bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor) {
     } else if (display.layer == MapLayer::Relief) {
         ImGui::TextWrapped("Зелёный: равнины. Охра: холмы. Коричневый: крутые склоны.");
     }
-    bool changed = backgroundLayer(display.layer) != backgroundLayer(previousLayer);
+    bool changed = display.layer != previousLayer;
     if (display.layer == MapLayer::Water && !map.rivers.empty()) {
         changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
     }

@@ -5,14 +5,8 @@
 
 namespace genesis {
 
-enum class MapLayer { Terrain, Elevation, Water, Resources, Ground, Temperature, Moisture, Relief };
+enum class MapLayer { Terrain, Elevation, Water, Ground, Temperature, Moisture, Relief };
 
-// Оба вида используют одну текстуру рельефа. Переключение значков не требует её перерисовки.
-constexpr MapLayer backgroundLayer(MapLayer layer) {
-    return layer == MapLayer::Resources ? MapLayer::Terrain : layer;
-}
-
-// Учитываются только поля, из которых рисуется фон. Значки и дороги рисуются отдельно.
 inline bool backgroundChanged(MapLayer layer, const WorldGenerator& generator) {
     using S = GenerationStage;
     switch (layer) {
@@ -27,7 +21,6 @@ inline bool backgroundChanged(MapLayer layer, const WorldGenerator& generator) {
     case MapLayer::Relief:
         return generator.changed(S::Relief);
     case MapLayer::Ground:
-    case MapLayer::Resources:
     case MapLayer::Terrain:
         return generator.changed(S::Biomes);
     }

@@ -22,7 +22,6 @@ bool generationSection(GenerationRequest& request);
 bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);
-void transportSection(const VisualMap& map, int& roadNumber, int32_t requested);
 void waterLegend(std::size_t riverSegments);
 void elevationLegend(std::optional<float> level);
 void inspectorSection(const VisualMap& map, int32_t selectedCell);

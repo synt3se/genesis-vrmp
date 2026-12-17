@@ -36,8 +36,6 @@ void CausalLog::indexCell(const EventData& data, EventId id) {
         cells_[snow->cell].snow = id;
     } else if (const auto* river = std::get_if<RiverFormed>(&data)) {
         cells_[river->cell].river = id;
-    } else if (const auto* resource = std::get_if<ResourceFound>(&data)) {
-        cells_[resource->cell].resource = id;
     }
 }
 

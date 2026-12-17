@@ -10,7 +10,6 @@
 #include "genesis/generation.hpp"
 #include "map_display.hpp"
 #include "render/map_view.hpp"
-#include "render/resource_layer.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/biome_legend.hpp"
 #include "ui/imgui_layer.hpp"
@@ -31,7 +30,6 @@ private:
     bool regenerate(const GenerationRequest& request, bool displayChanged = false);
     bool showMap(bool displayChanged);
     bool paintBackground(const VisualMap& map);
-    const VisualMap* visibleTransport(const VisualMap& map) const;
     void drawControls();
     void drawUi();
 
@@ -42,12 +40,10 @@ private:
 
     MapSource source_;
     MapDisplay display_;
-    int roadNumber_ = 0;  // 0 показывает всю сеть
     std::string error_;
     TerrainPainter terrainPainter_;
     MapView mapView_;
     BiomeLegend biomeLegend_;
-    ResourceLayer resources_;
 };
 
 } // namespace genesis

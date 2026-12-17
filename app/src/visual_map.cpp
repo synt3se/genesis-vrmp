@@ -6,21 +6,15 @@
 
 namespace genesis {
 
-VisualMap::VisualMap(const WorldGenerator& generator) : VisualMap(generator.world()) {
-    if (!generator.request().features.resources) {
-        resource = {};
-    }
-}
+VisualMap::VisualMap(const WorldGenerator& generator) : VisualMap(generator.world()) {}
 
 VisualMap::VisualMap(const World& world)
     : width(world.size.width), height(world.size.height), seed(world.seed), level(world.water.level()),
-      elevation(world.terrain.elevation), resource(world.resource), cities(world.cities),
-      roads(world.roads), rivers(world.hydro.rivers), world_(&world) {}
+      elevation(world.terrain.elevation), rivers(world.hydro.rivers), world_(&world) {}
 
 VisualMap::VisualMap(const Snapshot& snapshot)
     : width(snapshot.width), height(snapshot.height), seed(snapshot.seed), level(snapshot.seaLevel),
-      elevation(snapshot.elevation), resource(snapshot.resource), cities(snapshot.cities),
-      roads(snapshot.roads), rivers(snapshot.rivers), snapshotBiomes_(snapshot.biome),
+      elevation(snapshot.elevation), rivers(snapshot.rivers), snapshotBiomes_(snapshot.biome),
       snapshotDepths_(snapshot.depths) {}
 
 VisualMap VisualMap::withoutSnow() const {

@@ -17,28 +17,11 @@ struct GenContext {
     EventId land = kNoEvent;
 };
 
-struct ResourceStage {
-    void apply(World& world, GenContext& context) const;
-};
-
-struct SettlementStage {
-    void apply(World& world, GenContext& context) const;
-};
-
-struct TradeStage {
-    void apply(World& world, GenContext& context) const;
-};
-
-struct RoadStage {
-    void apply(World& world, GenContext& context) const;
-};
-
-[[nodiscard]] int32_t oppositeBank(const World& world, int32_t cell, int32_t river);
 void recordRivers(World& world, GenContext& context);
 
 class Pipeline {
 public:
-    Pipeline() { result.request.features = {false, false}; }
+    Pipeline() = default;
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
@@ -54,8 +37,6 @@ private:
     GenContext context_{result.request.spec};
     std::vector<int32_t> drainageOrder_;
     std::size_t afterRivers_ = 0;
-    std::size_t afterBiomes_ = 0;
-    std::size_t afterResources_ = 0;
 };
 
 } // namespace genesis

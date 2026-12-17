@@ -38,7 +38,7 @@ bool adjacent(int32_t first, int32_t second, int32_t width) {
 
 bool readSnapshot(std::istream& in, Snapshot& target) {
     int version = 0;
-    if (!tag(in, "GENESIS_VISUAL_MAP") || !(in >> version) || version != 1 || !tag(in, "world")) {
+    if (!tag(in, "GENESIS_VISUAL_MAP") || !(in >> version) || version != 2 || !tag(in, "world")) {
         return false;
     }
     // Сначала проверяем весь файл. При ошибке открытая карта остаётся доступной.
@@ -58,35 +58,14 @@ bool readSnapshot(std::istream& in, Snapshot& target) {
     map.elevation.resize(cells);
     map.biome.resize(cells);
     map.depths.resize(cells);
-    map.resource.resize(cells);
     for (int32_t i = 0; i < cells; ++i) {
         int biome = 0;
-        int resource = 0;
-        if (!(in >> map.elevation[i] >> biome >> map.depths[i] >> resource) ||
+        if (!(in >> map.elevation[i] >> biome >> map.depths[i]) ||
             !unitRange(map.elevation[i]) || !unitRange(map.depths[i]) ||
-            biome < 0 || biome >= kBiomeCount || resource < 0 || resource >= kResourceCount) {
+            biome < 0 || biome >= kBiomeCount) {
             return false;
         }
         map.biome[i] = static_cast<Biome>(biome);
-        map.resource[i] = static_cast<Resource>(resource);
-    }
-    if (!section(in, "cities", cells, count)) { return false; }
-    map.cities.resize(count);
-    for (auto& city : map.cities) {
-        if (!readCell(in, cells, city)) { return false; }
-    }
-    if (!section(in, "roads", cells, count)) { return false; }
-    map.roads.resize(count);
-    for (auto& path : map.roads) {
-        auto& road = path.cells;
-        int length = 0;
-        if (!(in >> length) || length < 2 || length > cells) { return false; }
-        road.resize(length);
-        for (int i = 0; i < length; ++i) {
-            if (!readCell(in, cells, road[i]) || (i > 0 && !adjacent(road[i - 1], road[i], map.width))) {
-                return false;
-            }
-        }
     }
     if (!section(in, "rivers", cells, count)) { return false; }
     map.rivers.resize(count);

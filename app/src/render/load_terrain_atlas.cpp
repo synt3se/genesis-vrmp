@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-#include "render/load_symbol.hpp"
+#include "render/load_asset.hpp"
 
 namespace genesis {
 

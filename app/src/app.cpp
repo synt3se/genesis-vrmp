@@ -41,8 +41,6 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
     if (const auto atlas = loadTerrainAtlas()) {
         terrainPainter_ = TerrainPainter{*atlas};
     }
-    resources_.loadSymbols(renderer);
-    mapView_.loadCitySymbol(renderer);
     if (snapshotPath != nullptr) {
         Snapshot snapshot;
         if (!loadDemoMap(snapshotPath, snapshot)) {
@@ -80,8 +78,7 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
             return SDL_APP_CONTINUE;
         }
     }
-    const auto map = viewOf(source_);
-    mapView_.handleEvent(renderer_.get(), event, visibleTransport(map));
+    mapView_.handleEvent(renderer_.get(), event);
     return SDL_APP_CONTINUE;
 }
 
@@ -92,8 +89,7 @@ void App::iterate() {
     SDL_Renderer* renderer = renderer_.get();
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
     SDL_RenderClear(renderer);
-    const auto map = viewOf(source_);
-    mapView_.draw(renderer, visibleTransport(map), roadNumber_, display_.showDecor);
+    mapView_.draw(renderer, display_.layer == MapLayer::Terrain && display_.showDecor);
     imgui_.render(renderer);
     SDL_RenderPresent(renderer);
 }
@@ -132,16 +128,8 @@ bool App::showMap(bool displayChanged) {
         error_ = "Не удалось показать карту.";
         return false;
     }
-    if (display_.layer == MapLayer::Resources && map.resource.empty()) {
-        display_.layer = MapLayer::Terrain;
-    }
-    if (!generator || generator->changed(GenerationStage::Resources)) {
-        resources_.setMap(map);
-    }
-    if (!generator || generator->changed(GenerationStage::Biomes) ||
-        generator->changed(GenerationStage::Villages)) {
-        mapView_.setFeatures(renderer_.get(), map);
-        roadNumber_ = 0;
+    if (!generator || generator->changed(GenerationStage::Biomes)) {
+        mapView_.rebuildDecor(renderer_.get(), map);
     }
     error_.clear();
     return true;
@@ -151,7 +139,6 @@ bool App::paintBackground(const VisualMap& map) {
     PixelImage image;
     BiomeLegend legend;
     switch (display_.layer) {
-    case MapLayer::Resources:
     case MapLayer::Terrain:
     case MapLayer::Ground: {
         const auto surface = display_.layer == MapLayer::Ground ? map.withoutSnow() : map;
@@ -178,14 +165,10 @@ bool App::paintBackground(const VisualMap& map) {
     if (!mapView_.setBackground(renderer_.get(), image, map.width, map.height)) {
         return false;
     }
-    if (backgroundLayer(display_.layer) == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
+    if (display_.layer == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
         biomeLegend_ = legend;
     }
     return true;
-}
-
-const VisualMap* App::visibleTransport(const VisualMap& map) const {
-    return display_.layer == MapLayer::Terrain ? &map : nullptr;
 }
 
 void App::drawControls() {
@@ -231,17 +214,7 @@ void App::drawUi() {
     }
     // Ползунок мог заменить владельца карты. Ссылки нужны только до конца кадра.
     const auto map = viewOf(source_);
-    const auto* transport = visibleTransport(map);
     if (sidebarOpen) {
-        if (transport) {
-            const auto* shown = std::get_if<WorldGenerator>(&source_);
-            const int32_t requested = shown && shown->request().features.villages
-                ? shown->request().spec.cityCount : 0;
-            transportSection(map, roadNumber_, requested);
-        }
-        if (display_.layer == MapLayer::Resources) {
-            resources_.drawLegend(mapView_.camera());
-        }
         mapView_.drawMinimap(map);
         inspectorSection(map, mapView_.selectedCell());
         if (display_.layer == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
@@ -253,11 +226,7 @@ void App::drawUi() {
         }
     }
     endSidebar();
-    if (display_.layer == MapLayer::Resources) {
-        resources_.drawMap(mapView_.camera(), viewport);
-    }
-    mapView_.drawCityLabels(transport, roadNumber_);
-    cellTooltip(map, mapView_.hoveredCell(transport));
+    cellTooltip(map, mapView_.hoveredCell());
 }
 
 } // namespace genesis

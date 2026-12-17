@@ -23,7 +23,6 @@ std::optional<InputError> validate(const WorldSpec& spec) {
     check("width", spec.width, limits::side);
     check("height", spec.height, limits::side);
     check("waterFraction", spec.waterFraction, limits::waterFraction);
-    check("cityCount", spec.cityCount, limits::cityCount);
     check("terrain.lowlandFrequency", spec.terrain.lowlandFrequency, limits::lowlandFrequency);
     check("terrain.ridgeFrequency", spec.terrain.ridgeFrequency, limits::ridgeFrequency);
     check("terrain.erosionFrequency", spec.terrain.erosionFrequency, limits::erosionFrequency);
@@ -69,21 +68,8 @@ std::optional<InputError> WorldGenerator::update(const GenerationRequest& reques
     return pipeline_->run(request, false);
 }
 
-std::optional<InputError> WorldGenerator::generateTerrain(GenerationRequest request) {
-    request.features = {false, false};
+std::optional<InputError> WorldGenerator::generateTerrain(const GenerationRequest& request) {
     return update(request);
-}
-
-std::optional<InputError> WorldGenerator::generateResources() {
-    auto next = request();
-    next.features.resources = true;
-    return update(next);
-}
-
-std::optional<InputError> WorldGenerator::generateVillages() {
-    auto next = request();
-    next.features.villages = true;
-    return update(next);
 }
 
 const GenerationRequest& WorldGenerator::request() const {

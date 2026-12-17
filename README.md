@@ -1,6 +1,6 @@
 # Genesis
 
-Генератор строит рельеф, водоёмы, климат, реки и биомы по заданному seed. Также генерируются ресурсы и деревни. Торговля и дороги зависят от потребностей деревень и доступных ресурсов.
+Генератор строит рельеф, водоёмы, климат, реки и биомы по заданному seed.
 
 ## Building
 
@@ -30,8 +30,16 @@ meson compile -C build-model libgenesis
 To test:
 
 ```sh
-meson test -C build 
+meson test -C build
 ```
+
+## Running
+
+Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
+
+Run `build/genesis --map assets/demo/seed42.txt` to view the bundled snapshot.
+The viewer reads `GENESIS_VISUAL_MAP 2` files. Each cell stores elevation, biome and
+water depth. River segments follow the cells. Version 1 snapshots are incompatible.
 
 ## Developing
 

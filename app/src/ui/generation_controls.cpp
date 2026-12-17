@@ -66,14 +66,6 @@ bool generationSection(GenerationRequest& request) {
     changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
     ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
                           100.0 * spec.waterFraction);
-    changed |= ImGui::Checkbox("Поселения", &request.features.villages);
-    ImGui::SetItemTooltip("Без поселений дороги и поставки не создаются.");
-    ImGui::SameLine();
-    changed |= ImGui::Checkbox("Ресурсы", &request.features.resources);
-    ImGui::SetItemTooltip("Без ресурсов деревни остаются без промыслов, поставок и дорог.");
-    ImGui::BeginDisabled(!request.features.villages);
-    changed |= slider("деревень", spec.cityCount, limits::cityCount);
-    ImGui::EndDisabled();
     if (ImGui::TreeNode("Рельеф")) {
         changed |= terrainControls(spec.terrain);
         ImGui::TreePop();

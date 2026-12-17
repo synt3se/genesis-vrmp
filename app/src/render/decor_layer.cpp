@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "genesis/grid.hpp"
-#include "render/load_symbol.hpp"
+#include "render/load_asset.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -105,19 +105,11 @@ std::vector<uint8_t> blockedCells(const VisualMap& map) {
     for (std::size_t i = 0; i < blocked.size(); ++i) {
         blocked[i] = map.isWater(static_cast<int32_t>(i));
     }
-    for (const auto& road : map.roads) {
-        for (const auto cell : road.cells) {
-            blocked[cell] = 1;
-        }
-    }
     for (const auto& river : map.rivers) {
         blocked[river.from] = 1;
         if (river.to >= 0) {
             blocked[river.to] = 1;
         }
-    }
-    for (const auto city : map.cities) {
-        blocked[city] = 1;
     }
     return blocked;
 }

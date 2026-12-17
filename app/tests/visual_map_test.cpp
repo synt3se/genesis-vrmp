@@ -6,7 +6,6 @@
 #include "genesis/generation.hpp"
 #include "genesis/grid.hpp"
 #include "map_display.hpp"
-#include "render/road_crossings.hpp"
 #include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
@@ -17,7 +16,6 @@ TEST_CASE("При обновлении карты меняется только 
     GenerationRequest request{.seed = 2};
     REQUIRE_FALSE(generator.update(request));
     CHECK(backgroundChanged(MapLayer::Elevation, generator));
-    CHECK_FALSE(VisualMap{generator}.resource.empty());
 
     request.spec.climate.temperature = 10;
     REQUIRE_FALSE(generator.update(request));
@@ -35,14 +33,7 @@ TEST_CASE("При обновлении карты меняется только 
     CHECK(backgroundChanged(MapLayer::Water, generator));
     CHECK_FALSE(backgroundChanged(MapLayer::Elevation, generator));
 
-    request.features.resources = false;
     REQUIRE_FALSE(generator.update(request));
-    CHECK(VisualMap{generator}.resource.empty());
-    CHECK_FALSE(VisualMap{generator}.cities.empty());
-    CHECK_FALSE(backgroundChanged(MapLayer::Resources, generator));
-    request.features.villages = false;
-    REQUIRE_FALSE(generator.update(request));
-    CHECK(VisualMap{generator}.cities.empty());
     CHECK_FALSE(backgroundChanged(MapLayer::Terrain, generator));
 }
 
@@ -95,11 +86,11 @@ TEST_CASE("Слой воды одинаков для сгенерированн�
     CHECK(generated.pixels == loaded.pixels);
 }
 
-TEST_CASE("Снимок v1 передаёт глубину озера и объекты без восстановления климата") {
+TEST_CASE("Снимок v2 передаёт глубину озера и реки без восстановления климата") {
     std::istringstream input{
-        "GENESIS_VISUAL_MAP 1 world 3 1 77 0.4 0.1 "
-        "cells 3 0.6 1 0.2 2 0.7 3 0 0 0.8 9 0 0 "
-        "cities 1 1 roads 1 2 1 2 rivers 1 1 0 0.9 end"};
+        "GENESIS_VISUAL_MAP 2 world 3 1 77 0.4 0.1 "
+        "cells 3 0.6 1 0.2 0.7 3 0 0.8 9 0 "
+        "rivers 1 1 0 0.9 end"};
     Snapshot snapshot;
     REQUIRE(readSnapshot(input, snapshot));
     const VisualMap map{snapshot};
@@ -109,12 +100,6 @@ TEST_CASE("Снимок v1 передаёт глубину озера и объ�
     CHECK(map.biomeAt(0) == Biome::Lake);
     CHECK(map.waterDepthAt(0) == doctest::Approx(0.2));
     CHECK(map.withoutSnow().biomeAt(2) == Biome::Snow);
-    REQUIRE(map.resource.size() == 3);
-    CHECK(map.resource[0] == Resource::Fish);
-    REQUIRE(map.cities.size() == 1);
-    CHECK(map.cities[0] == 1);
-    REQUIRE(map.roads.size() == 1);
-    CHECK(map.roads[0].cells.size() == 2);
     REQUIRE(map.rivers.size() == 1);
     CHECK(map.rivers[0].to == 0);
 }
@@ -122,26 +107,19 @@ TEST_CASE("Снимок v1 передаёт глубину озера и объ�
 TEST_CASE("Обрыв снимка не заменяет открытую карту") {
     Snapshot shown;
     shown.seed = 123;
-    std::istringstream input{"GENESIS_VISUAL_MAP 1 world 1 1 99 0.3 0.4 cells 1 0.1 0 0.3 0"};
+    std::istringstream input{"GENESIS_VISUAL_MAP 2 world 1 1 99 0.3 0.4 cells 1 0.1 0 0.3"};
     CHECK_FALSE(readSnapshot(input, shown));
     CHECK(shown.seed == 123);
 }
 
-TEST_CASE("Карта использует реки, промыслы, деревни и мосты прямо из мира") {
-    const auto result = generateWorld({.seed = 2});
-    const auto& world = std::get<GenerationOutcome>(result).world;
-    const VisualMap map{world};
-    REQUIRE_FALSE(map.roads.empty());
-    CHECK(map.cities.data() == world.cities.data());
+TEST_CASE("Карта использует высоты и реки прямо из мира") {
+    WorldGenerator generator;
+    REQUIRE_FALSE(generator.generateTerrain({.seed = 2}));
+    const auto& world = generator.world();
+    const VisualMap map{generator};
+    CHECK(map.elevation.data() == world.terrain.elevation.data());
+    REQUIRE_FALSE(map.rivers.empty());
     CHECK(map.rivers.data() == world.hydro.rivers.data());
-    CHECK(map.roads.data() == world.roads.data());
-    CHECK(map.resource.data() == world.resource.data());
-    const auto crossings = findRoadCrossings(map);
-    REQUIRE_FALSE(crossings.empty());
-    for (const auto& bridge : crossings) {
-        const auto cell = idx(static_cast<int32_t>(bridge.x), static_cast<int32_t>(bridge.y), map.width);
-        CHECK(world.hydro.isRiver(cell));
-    }
 }
 
 } // namespace genesis
