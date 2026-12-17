@@ -1,35 +1,15 @@
 #include "ui/minimap.hpp"
 
 #include <algorithm>
-#include <array>
 
 #include "imgui.h"
 
-#include "cartography/pixel_image.hpp"
-#include "visual_map.hpp"
-
 namespace genesis {
 
-void Minimap::setBackground(SDL_Renderer* renderer, const PixelImage& image, int32_t columns, int32_t rows) {
-    // SDL оборачивает внешний буфер через void*. При масштабировании исходная поверхность только читается.
-    auto* pixels = const_cast<std::array<uint8_t, 4>*>(image.pixels.data());
-    const SurfacePtr source(SDL_CreateSurfaceFrom(image.width, image.height, SDL_PIXELFORMAT_RGBA32,
-                                                  pixels, image.width * 4));
-    // У миниатюры отдельная текстура: SDL-бэкенд ImGui сам меняет фильтр у переданной ему текстуры.
-    const SurfacePtr small(source ? SDL_ScaleSurface(source.get(), std::min({columns, image.width, 256}),
-        std::min({rows, image.height, 256}), SDL_SCALEMODE_LINEAR) : nullptr);
-    texture_.reset(small ? SDL_CreateTextureFromSurface(renderer, small.get()) : nullptr);
-    if (!texture_) { SDL_Log("Cannot create minimap: %s", SDL_GetError()); }
-}
-
-bool Minimap::draw(Camera& camera, const SDL_FRect& viewport, const VisualMap& map) const {
-    if (!texture_ || viewport.w <= 0 || viewport.h <= 0) { return false; }
-    const int width = map.width, height = map.height;
-    if (camera.zoom * width <= viewport.w + 0.5f && camera.zoom * height <= viewport.h + 0.5f) {
-        return false;
-    }
+bool minimapSection(Camera& camera, const SDL_FRect& viewport, SDL_Texture* texture) {
     if (!ImGui::CollapsingHeader("Мини-карта", ImGuiTreeNodeFlags_DefaultOpen)) { return false; }
 
+    const int width = texture->w, height = texture->h;
     const float available = ImGui::GetContentRegionAvail().x;
     if (available < 1) { return false; }
     const float unit = std::min(available / width, 9.0f * ImGui::GetFontSize() / height);
@@ -52,7 +32,7 @@ bool Minimap::draw(Camera& camera, const SDL_FRect& viewport, const VisualMap& m
 
     auto& draw = *ImGui::GetWindowDrawList();
     draw.PushClipRect(lo, hi, true);
-    draw.AddImage(reinterpret_cast<ImTextureID>(texture_.get()), lo, hi);
+    draw.AddImage(reinterpret_cast<ImTextureID>(texture), lo, hi);
 
     const auto worldMin = screenToWorld(camera, {viewport.x, viewport.y});
     const auto worldMax = screenToWorld(camera, {viewport.x + viewport.w, viewport.y + viewport.h});

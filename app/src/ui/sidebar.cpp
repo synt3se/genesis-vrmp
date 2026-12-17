@@ -58,7 +58,7 @@ void endSidebar() {
     ImGui::End();
 }
 
-bool viewSection(MapDisplay& display, const TerrainSplines* splines) {
+void viewSection(MapDisplay& display, const TerrainSplines* splines) {
     ImGui::Checkbox("3D", &display.threeD);
     if (display.threeD) {
         ImGui::SameLine();
@@ -72,7 +72,7 @@ bool viewSection(MapDisplay& display, const TerrainSplines* splines) {
     // В снимке v2 нет полей шума.
     const int count = splines ? IM_ARRAYSIZE(layers) : static_cast<int>(MapLayer::Continentalness);
     ImGui::SetNextItemWidth(-1);
-    bool changed = ImGui::Combo("##layer", &layer, layers, count);
+    ImGui::Combo("##layer", &layer, layers, count);
     display.layer = static_cast<MapLayer>(layer);
     if (display.layer == MapLayer::Continentalness && splines) {
         const float coast = splines->coastContinentalness();
@@ -85,11 +85,10 @@ bool viewSection(MapDisplay& display, const TerrainSplines* splines) {
     }
     if (display.threeD || display.layer == MapLayer::Terrain) {
         ImGui::PushItemWidth(-ImGui::CalcTextSize("масштаб Z   ").x);
-        changed |= ImGui::SliderFloat("масштаб Z", &display.style.reliefExaggeration,
-                                     0.0f, 80.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("масштаб Z", &display.style.reliefExaggeration,
+                           0.0f, 80.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         if (display.layer == MapLayer::Terrain) {
-            changed |= ImGui::SliderFloat("свет", &display.style.ambient, 0.0f, 1.0f, "%.2f",
-                                         ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("свет", &display.style.ambient, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         }
         ImGui::PopItemWidth();
     }
@@ -99,7 +98,6 @@ bool viewSection(MapDisplay& display, const TerrainSplines* splines) {
         ImGui::TextDisabled("ПКМ: сдвиг");
     }
     ImGui::TextDisabled("Колесо: зум, Home: центр");
-    return changed;
 }
 
 void snapshotInfo(const VisualMap& map) {

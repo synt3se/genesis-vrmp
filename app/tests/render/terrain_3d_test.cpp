@@ -3,10 +3,9 @@
 
 #include "doctest.h"
 
-#include "cartography/elevation_map.hpp"
+#include "cartography/map_image.hpp"
 #include "genesis/generation.hpp"
 #include "render/terrain_3d.hpp"
-#include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -17,7 +16,7 @@ TEST_CASE("Вид сверху сохраняет ориентацию карт�
     snapshot.height = 2;
     snapshot.elevation = {.1f, .5f, .3f, .4f, .8f, .2f};
     const VisualMap map{snapshot};
-    const auto colors = paintElevation(map);
+    const auto colors = paintMap(map, {.layer = MapLayer::Elevation});
     OrbitCamera camera{.yaw = 0, .pitch = std::numbers::pi_v<float> / 2};
     const auto frame = renderTerrain3D(map, colors, {}, camera, 300, 200);
     CHECK(frame.pick(0, 0) == -1);
@@ -37,7 +36,7 @@ TEST_CASE("Водоёмы дают ровную поверхность, слой
     snapshot.water.assign(9, WaterKind::Lake);
     snapshot.depths.assign(9, 0.f);
     const VisualMap map{snapshot};
-    const auto colors = paintWaterMap(map);
+    const auto colors = paintMap(map, {.layer = MapLayer::Water});
     MapDisplay display;
     display.style.reliefExaggeration = 3.f;
     const auto flat = renderTerrain3D(map, colors, display, {}, 200, 200);
@@ -58,7 +57,7 @@ TEST_CASE("Поворот, масштаб и сетка меняют тольк�
     REQUIRE_FALSE(generator.generateTerrain({.seed = 42}));
     const VisualMap map{generator};
     const auto original = generator.world().terrain.elevation;
-    const auto colors = paintElevation(map);
+    const auto colors = paintMap(map, {.layer = MapLayer::Elevation});
     OrbitCamera camera;
     MapDisplay display{.layer = MapLayer::Elevation};
     const auto base = renderTerrain3D(map, colors, display, camera, 320, 240);
@@ -87,7 +86,7 @@ TEST_CASE("Инспектор выбирает ближнюю вершину, п
     display.style.reliefExaggeration = 2.f;
     OrbitCamera camera{.yaw = 0.f, .pitch = std::atan(.5f)};
     const auto center = [&] {
-        return renderTerrain3D(map, paintElevation(map), display, camera, 301, 301).pick(150, 150);
+        return renderTerrain3D(map, paintMap(map, {.layer = MapLayer::Elevation}), display, camera, 301, 301).pick(150, 150);
     };
     CHECK(center() == 7);
     snapshot.elevation[10] = .75f;
@@ -105,7 +104,7 @@ TEST_CASE("Между озёрами, касающимися углами, ос�
     snapshot.water = {WaterKind::Dry, WaterKind::Lake, WaterKind::Lake, WaterKind::Dry};
     const VisualMap map{snapshot};
     const OrbitCamera camera{.yaw = 0.f, .pitch = std::numbers::pi_v<float> / 2};
-    const auto frame = renderTerrain3D(map, paintWaterMap(map), {}, camera, 201, 201);
+    const auto frame = renderTerrain3D(map, paintMap(map, {.layer = MapLayer::Water}), {}, camera, 201, 201);
     REQUIRE(frame.pick(100, 100) >= 0);
     CHECK_FALSE(map.isWater(frame.pick(100, 100)));
     CHECK(map.isWater(frame.pick(147, 53)));

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <initializer_list>
+#include <utility>
 
 #include "generated_world.hpp"
 
@@ -30,6 +31,29 @@ void checkFresh(const WorldGenerator& generator) {
 }
 
 } // namespace
+
+TEST_CASE("Первый запрос, перенос генератора и ошибка сохраняют сведения о пересчёте") {
+    WorldGenerator generator;
+    CHECK(generator.changes().empty());
+    REQUIRE_FALSE(generator.generateTerrain());
+    checkChanges(generator, {S::Terrain, S::Water});
+    const auto* samples = generator.world().terrain.samples.data();
+
+    WorldGenerator moved = std::move(generator);
+    CHECK(moved.world().terrain.samples.data() == samples);
+    auto invalid = moved.request();
+    invalid.spec.width = 0;
+    REQUIRE(moved.generate(invalid));
+    checkChanges(moved, {S::Terrain, S::Water});
+    CHECK(moved.changed(S::Water));
+    checkFresh(moved);
+
+    REQUIRE_FALSE(moved.update(moved.request()));
+    CHECK_FALSE(moved.changed(S::Terrain));
+    CHECK_FALSE(moved.changed(S::Water));
+    REQUIRE_FALSE(generator.update(moved.request()));
+    checkFresh(generator);
+}
 
 TEST_CASE("Смена параметра шума обновляет рельеф и водоёмы, повторный запрос сохраняет расчёты") {
     WorldGenerator generator;

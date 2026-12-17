@@ -84,6 +84,18 @@ app session. Press Escape outside a text field to close the editor.
 
 ## Developing
 
-- `libgenesis/` contains the world model and the terrain and water generation stages.
-- `app/` contains the SDL3 and Dear ImGui interface, map rendering, snapshot loader, and input handling.
+- `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
+  `terrain.cpp` samples the three noise fields and applies the splines. A spline edit
+  reuses those samples. `water_bodies.cpp` classifies seas and lakes.
+- `app/src/visual_map.hpp` gives the viewer a read-only view of either a generated world
+  or a v2 snapshot. Reacquire the view after updating the generator.
+- `app/src/cartography/map_image.cpp` builds the pixel colors for all layers.
+  `render/map_view.cpp` handles cameras, picking, and texture updates.
+- `app/src/spline_state.cpp` handles selection, dragging, and undo history.
+  `ui/spline_editor.cpp` draws the controls and graphs.
+- `app/src/app.cpp` coordinates both windows. Each `UiWindow` owns its SDL renderer,
+  ImGui context, and redraw schedule.
+
+Run `meson test -C build-model --print-errorlogs` to test the generator, map layers,
+3D projection, and spline edits without SDL. The GUI build also tests the 2D camera.
 

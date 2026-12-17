@@ -1,12 +1,12 @@
-#include "cartography/terrain_color.hpp"
+#include "cartography/map_image.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <cstddef>
 #include <span>
 
 #include "genesis/grid.hpp"
+#include "genesis/world.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -14,31 +14,31 @@ namespace {
 
 struct ColorStop {
     float position;
-    Rgb color;
+    Pixel color;
 };
 
 // Обе шкалы начинаются у береговой линии. В воде растёт глубина, на суше - высота.
 constexpr ColorStop kWater[] = {
-    {0.00f, {104, 178, 204}},
-    {0.35f, {56, 128, 178}},
-    {1.00f, {22, 54, 104}}
+    {0.00f, {104, 178, 204, 255}},
+    {0.35f, {56, 128, 178, 255}},
+    {1.00f, {22, 54, 104, 255}}
 };
 
 constexpr ColorStop kLand[] = {
-    {0.00f, {226, 212, 164}},
-    {0.05f, {148, 184, 104}},
-    {0.30f, {92, 146, 76}},
-    {0.55f, {156, 150, 98}},
-    {0.75f, {136, 116, 96}},
-    {0.90f, {176, 172, 166}},
-    {1.00f, {246, 246, 246}}
+    {0.00f, {226, 212, 164, 255}},
+    {0.05f, {148, 184, 104, 255}},
+    {0.30f, {92, 146, 76, 255}},
+    {0.55f, {156, 150, 98, 255}},
+    {0.75f, {136, 116, 96, 255}},
+    {0.90f, {176, 172, 166, 255}},
+    {1.00f, {246, 246, 246, 255}}
 };
 
 uint8_t channel(float value) {
     return static_cast<uint8_t>(std::clamp(value, 0.0f, 255.0f) + 0.5f);
 }
 
-Rgb sampleGradient(std::span<const ColorStop> stops, float position) {
+Pixel sampleGradient(std::span<const ColorStop> stops, float position) {
     if (position <= stops.front().position) {
         return stops.front().color;
     }
@@ -48,12 +48,7 @@ Rgb sampleGradient(std::span<const ColorStop> stops, float position) {
         const auto& right = stops[i];
         if (position <= right.position) {
             const float t = (position - left.position) / (right.position - left.position);
-            const auto mix = [t](float a, float b) { return channel(std::lerp(a, b, t)); };
-            return {
-                mix(left.color.r, right.color.r),
-                mix(left.color.g, right.color.g),
-                mix(left.color.b, right.color.b)
-            };
+            return mixRgb(left.color, right.color, t);
         }
     }
     return stops.back().color;
@@ -64,12 +59,6 @@ float elevationAt(const VisualMap& map, int32_t x, int32_t y) {
     x = std::clamp(x, 0, map.width - 1);
     y = std::clamp(y, 0, map.height - 1);
     return map.elevation[idx(x, y, map.width)];
-}
-
-} // namespace
-
-Rgb oceanColor(float relativeDepth) {
-    return sampleGradient(kWater, relativeDepth);
 }
 
 float waterShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
@@ -116,22 +105,77 @@ float terrainShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
     return (ambient + (1.0f - ambient) * direct) / flatLight;
 }
 
-Rgb terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style) {
+Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style) {
     const float height = map.elevation[cell];
     const float sea = map.level.value_or(0.0f);
 
-    Rgb base{};
+    Pixel base{};
     float shade = 1.0f;
     if (map.isWater(cell)) {
         const float depth = sea > 0.0f ? map.waterDepthAt(cell) / sea : 0.0f;
-        base = oceanColor(depth);
+        base = sampleGradient(kWater, depth);
         shade = waterShade(map, cell, style);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;
         base = sampleGradient(kLand, altitude);
         shade = terrainShade(map, cell, style);
     }
-    return {channel(base.r * shade), channel(base.g * shade), channel(base.b * shade)};
+    return {channel(base[0] * shade), channel(base[1] * shade), channel(base[2] * shade), 255};
+}
+
+Pixel waterColor(const VisualMap& map, int32_t cell) {
+    constexpr Pixel ground{86, 90, 77, 255};
+    constexpr Pixel coast{91, 158, 190, 255}, deepSea{27, 55, 100, 255};
+    constexpr Pixel shallowLake{101, 202, 180, 255}, deepLake{29, 122, 129, 255};
+    if (!map.isWater(cell)) { return ground; }
+
+    const float depth = map.waterDepthAt(cell);
+    const float weight = depth / (depth + 0.045f);
+    return map.isOcean(cell) ? mixRgb(coast, deepSea, weight) : mixRgb(shallowLake, deepLake, weight);
+}
+
+Pixel grayscale(float value) {
+    const auto gray = channel(value * 255.f);
+    return {gray, gray, gray, 255};
+}
+
+template<class ColorAt>
+PixelImage paintCells(const VisualMap& map, ColorAt colorAt) {
+    PixelImage image{map.width, map.height, {}};
+    image.pixels.reserve(map.elevation.size());
+    for (int32_t cell = 0; cell < map.width * map.height; ++cell) {
+        image.pixels.push_back(colorAt(cell));
+    }
+    return image;
+}
+
+PixelImage paintNoise(const VisualMap& map, float TerrainSample::*field) {
+    const auto* world = map.generatedWorld();
+    if (!world || world->terrain.samples.size() != map.elevation.size()) { return {}; }
+    return paintCells(map, [&](int32_t cell) {
+        return grayscale((world->terrain.samples[cell].*field + 1.f) * .5f);
+    });
+}
+
+} // namespace
+
+PixelImage paintMap(const VisualMap& map, const MapDisplay& display) {
+    if (!map.hasElevation()) { return {}; }
+    switch (display.layer) {
+    case MapLayer::Terrain:
+        return paintCells(map, [&](int32_t cell) { return terrainColor(map, cell, display.style); });
+    case MapLayer::Water:
+        return paintCells(map, [&](int32_t cell) { return waterColor(map, cell); });
+    case MapLayer::Elevation:
+        return paintCells(map, [&](int32_t cell) { return grayscale(map.elevation[cell]); });
+    case MapLayer::Continentalness:
+        return paintNoise(map, &TerrainSample::continentalness);
+    case MapLayer::Erosion:
+        return paintNoise(map, &TerrainSample::erosion);
+    case MapLayer::PeaksValleys:
+        return paintNoise(map, &TerrainSample::peaksValleys);
+    }
+    return {};
 }
 
 } // namespace genesis

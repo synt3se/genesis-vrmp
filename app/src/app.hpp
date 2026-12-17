@@ -1,7 +1,5 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -10,10 +8,8 @@
 #include "genesis/generation.hpp"
 #include "map_display.hpp"
 #include "render/map_view.hpp"
-#include "sdl_ptr.hpp"
-#include "ui/imgui_layer.hpp"
 #include "ui/spline_editor.hpp"
-#include "ui/spline_window.hpp"
+#include "ui/window.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -26,27 +22,23 @@ public:
     bool iterate();
 
 private:
-    using MapSource = std::variant<WorldGenerator, Snapshot>;
-
-    static VisualMap viewOf(const MapSource& source);
+    VisualMap map() const;
+    bool refreshMap();
     bool regenerate(const GenerationRequest& request, bool displayChanged = false);
-    bool showMap(bool displayChanged);
-    bool paintBackground(const VisualMap& map);
+
     void openSplineWindow();
+    bool drawEditor();
     void drawControls();
-    void drawUi();
+    void drawMap();
 
-    // Поля уничтожаются в обратном порядке: карта и ImGui раньше рендерера, рендерер раньше окна
-    WindowPtr window_;
-    RendererPtr renderer_;
-    ImGuiLayer imgui_;
+    // Текстуры карты должны освобождаться до рендерера главного окна.
+    UiWindow mainWindow_;
+    std::optional<UiWindow> splineWindow_;
     SplineEditor splineEditor_;
-    std::optional<SplineWindow> splineWindow_;
-
-    MapSource source_;
+    std::variant<WorldGenerator, Snapshot> source_;
     MapDisplay display_;
-    std::string error_;
     MapView mapView_;
+    std::string error_;
 };
 
 } // namespace genesis

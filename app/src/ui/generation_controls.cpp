@@ -3,7 +3,6 @@
 #include "imgui.h"
 
 #include "genesis/generation.hpp"
-#include "ui/redraw.hpp"
 
 namespace genesis {
 namespace {
@@ -35,34 +34,34 @@ bool terrainControls(TerrainSettings& t) {
 
 } // namespace
 
-bool generationSection(GenerationRequest& request, bool& openSplines, Redraw& redraw) {
+GenerationActions generationSection(GenerationRequest& request) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
+        return {};
     }
+    GenerationActions actions;
     auto& spec = request.spec;
     const uint64_t seedStep = 1;
-    bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
+    actions.changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
     // Только кнопки +/- у seed поддерживают автоповтор при удержании.
-    if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::GetIO().WantTextInput) {
-        redraw.request();
-    }
-    changed |= slider("ширина", spec.width, limits::side);
-    changed |= slider("высота", spec.height, limits::side);
+    actions.repeatSeed = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                         !ImGui::GetIO().WantTextInput;
+    actions.changed |= slider("ширина", spec.width, limits::side);
+    actions.changed |= slider("высота", spec.height, limits::side);
     const GridSize size{spec.width, spec.height};
     ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
                        kCellSizeMeters, kCellSizeMeters);
     if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= terrainControls(spec.terrain);
-        openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));
+        actions.changed |= terrainControls(spec.terrain);
+        actions.openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));
         ImGui::TreePop();
     }
     if (ImGui::SmallButton("Сбросить настройки")) {
         request = {.seed = request.seed};
-        changed = true;
+        actions.changed = true;
     }
     ImGui::SameLine();
     ImGui::TextDisabled("Пробел: seed +1");
-    return changed;
+    return actions;
 }
 
 } // namespace genesis

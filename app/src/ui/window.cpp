@@ -1,4 +1,4 @@
-#include "ui/imgui_layer.hpp"
+#include "ui/window.hpp"
 
 #include <array>
 #include <filesystem>
@@ -61,23 +61,36 @@ bool initBackends(SDL_Window* window, SDL_Renderer* renderer) {
 
 } // namespace
 
-ImGuiLayer::~ImGuiLayer() {
+UiWindow::~UiWindow() {
     if (!context_) {
         return;
     }
     auto* previous = ImGui::GetCurrentContext();
-    makeCurrent();
+    ImGui::SetCurrentContext(context_);
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::SetCurrentContext(previous);
     ImGui::DestroyContext(context_);
 }
 
-void ImGuiLayer::makeCurrent() const {
-    ImGui::SetCurrentContext(context_);
-}
+bool UiWindow::init(const char* title, SDL_DisplayID display, SDL_Point size, SDL_Point minimum) {
+    const auto pixels = [scale = SDL_GetDisplayContentScale(display)](int units) {
+        return static_cast<int>(units * scale);
+    };
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    if (!SDL_CreateWindowAndRenderer(title, pixels(size.x), pixels(size.y),
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
+                                     &window, &renderer)) {
+        SDL_Log("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
+        return false;
+    }
+    window_.reset(window);
+    renderer_.reset(renderer);
+    if (minimum.x && minimum.y) {
+        SDL_SetWindowMinimumSize(window, pixels(minimum.x), pixels(minimum.y));
+    }
 
-bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     IMGUI_CHECKVERSION();
     auto* context = ImGui::CreateContext();
     // При создании второго контекста ImGui оставляет активным первый.
@@ -96,6 +109,7 @@ bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     const bool ready = initBackends(window, renderer);
     ImGui::SetCurrentContext(previous);
     if (!ready) {
+        SDL_Log("ImGui backend init failed: %s", title);
         ImGui::DestroyContext(context);
         return false;
     }
@@ -103,8 +117,16 @@ bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     return true;
 }
 
-bool ImGuiLayer::handleEvent(const SDL_Event& event) {
-    makeCurrent();
+void UiWindow::raise() {
+    if (SDL_GetWindowFlags(window()) & SDL_WINDOW_MINIMIZED) {
+        SDL_RestoreWindow(window());
+    }
+    SDL_RaiseWindow(window());
+}
+
+InputCapture UiWindow::handleEvent(const SDL_Event& event) {
+    auto* previous = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(context_);
     if (event.type == SDL_EVENT_MOUSE_MOTION) {
         redraw_.pointerMoved(SDL_GetTicks());
     } else {
@@ -112,18 +134,24 @@ bool ImGuiLayer::handleEvent(const SDL_Event& event) {
     }
     ImGui_ImplSDL3_ProcessEvent(&event);
     const ImGuiIO& io = ImGui::GetIO();
-    return (isMouseEvent(event.type) && io.WantCaptureMouse) ||
-           (isKeyboardEvent(event.type) && io.WantCaptureKeyboard);
+    const bool consumed = (isMouseEvent(event.type) && io.WantCaptureMouse) ||
+                          (isKeyboardEvent(event.type) && io.WantCaptureKeyboard);
+    ImGui::SetCurrentContext(previous);
+    return {consumed, io.WantTextInput};
 }
 
-void ImGuiLayer::beginFrame() {
-    makeCurrent();
+void UiWindow::beginFrame() {
+    previous_ = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(context_);
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    SDL_SetRenderDrawColor(renderer(), 20, 24, 28, SDL_ALPHA_OPAQUE);
+    SDL_RenderClear(renderer());
 }
 
-void ImGuiLayer::render(SDL_Renderer* renderer) {
+void UiWindow::present() {
+    auto* renderer = renderer_.get();
     ImGui::Render();
     // ImGui рисует в координатах окна. Масштаб возвращается к 1, потому что карта
     // и перевод событий мыши работают в пикселях рендерера
@@ -131,7 +159,9 @@ void ImGuiLayer::render(SDL_Renderer* renderer) {
     SDL_SetRenderScale(renderer, scale.x, scale.y);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    SDL_RenderPresent(renderer);
     redraw_.presented(SDL_GetTicks());
+    ImGui::SetCurrentContext(previous_);
 }
 
 } // namespace genesis

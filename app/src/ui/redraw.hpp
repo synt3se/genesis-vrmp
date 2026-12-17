@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <limits>
+#include <optional>
 
 namespace genesis {
 
@@ -10,7 +10,7 @@ namespace genesis {
 class Redraw {
 public:
     void request() {
-        frames_ = 3;
+        frames_ = inputFrames;
         next_ = 0;
     }
 
@@ -20,25 +20,25 @@ public:
         hoverUntil_ = now + 500;
     }
 
-    [[nodiscard]] bool pending() const { return next_ != idle; }
-    [[nodiscard]] bool due(std::uint64_t now) const { return now >= next_; }
+    [[nodiscard]] bool pending() const { return next_.has_value(); }
+    [[nodiscard]] bool due(std::uint64_t now) const { return next_ && now >= *next_; }
 
     void presented(std::uint64_t now) {
-        // Нажатие и отпускание в одной очереди ImGui разносит по разным кадрам.
         if (frames_ > 0) { --frames_; }
         if (frames_ > 0) {
             next_ = 0;
         } else if (now < hoverUntil_) {
             next_ = now + 80;
         } else {
-            next_ = idle;
+            next_.reset();
         }
     }
 
 private:
-    static constexpr auto idle = std::numeric_limits<std::uint64_t>::max();
-    int frames_ = 3;
-    std::uint64_t next_ = 0;
+    // Нажатие и отпускание в одной очереди ImGui разносит по разным кадрам.
+    static constexpr int inputFrames = 3;
+    int frames_ = inputFrames;
+    std::optional<std::uint64_t> next_ = 0;
     std::uint64_t hoverUntil_ = 0;
 };
 

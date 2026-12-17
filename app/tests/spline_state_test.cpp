@@ -2,7 +2,7 @@
 
 #include "doctest.h"
 #include "genesis/generation.hpp"
-#include "ui/spline_cursor.hpp"
+#include "spline_state.hpp"
 
 namespace genesis {
 
@@ -26,9 +26,10 @@ TEST_CASE("Перетаскивание E и P&V не меняет дно и б�
             SplineCursor cursor{c, 1, 1};
             auto splines = initial;
             const auto x = splineKnots(initial, axis)[1];
-            cursor.dragPoint(splines, axis, x, .1f);
+            SplineDrag drag(splines, cursor, axis);
+            drag.move(splines, 0.f, .1f);
             CHECK(splines == initial);
-            cursor.dragPoint(splines, axis, x + .1f, .1f);
+            drag.move(splines, .1f, .1f);
             CHECK(splineKnots(splines, axis)[1] > x);
             CHECK(splines.continentalness == initial.continentalness);
             CHECK(splines.heights == initial.heights);
@@ -36,8 +37,88 @@ TEST_CASE("Перетаскивание E и P&V не меняет дно и б�
     }
     auto splines = initial;
     SplineCursor coast{initial.coastIndex, 1, 1};
-    coast.dragPoint(splines, SplineAxis::Continentalness, initial.coastContinentalness(), .25f);
+    SplineDrag drag(splines, coast, SplineAxis::Continentalness);
+    drag.move(splines, 0.f, -.05f);
     CHECK(splines.coastHeight() == .25f);
+}
+
+TEST_CASE("Перетаскивание отсчитывается от захвата узла и отменяется одним шагом") {
+    const TerrainSplines initial;
+    auto splines = initial;
+    SplineCursor point;
+    SplineHistory history;
+    history.record(splines);
+
+    SplineDrag drag(splines, point, SplineAxis::Erosion);
+    drag.move(splines, .05f, -.04f);
+    history.record(splines, true);
+    CHECK(splines.erosion[point.e] == -.25f);
+    drag.move(splines, .08f, -.1f, true);
+    history.record(splines, true);
+    CHECK(splines.erosion == initial.erosion);
+    CHECK(point.height(splines) == doctest::Approx(point.height(initial) - .1f));
+    history.record(splines); // Отпускание кнопки.
+    const auto first = splines;
+
+    SplineDrag second(splines, point, SplineAxis::Erosion);
+    second.move(splines, .1f, 0.f);
+    history.record(splines, true);
+    history.record(splines);
+    const auto last = splines;
+    history.undo(splines);
+    CHECK(splines == first);
+    history.undo(splines);
+    CHECK(splines == initial);
+    CHECK_FALSE(history.canUndo());
+    history.redo(splines);
+    history.redo(splines);
+    CHECK(splines == last);
+    CHECK_FALSE(history.canRedo());
+}
+
+TEST_CASE("Сброс извне можно отменить, новая правка после отмены заменяет ветку повтора") {
+    TerrainSplines splines;
+    SplineHistory history;
+    SplineCursor point;
+    history.record(splines);
+    point.setHeight(splines, .65f);
+    history.record(splines, true);
+    const auto edited = splines;
+
+    splines = {};
+    CHECK_FALSE(history.matches(splines));
+    history.record(splines);
+    history.undo(splines);
+    CHECK(splines == edited);
+    history.record(splines); // Кадр без изменений сохраняет возможность повтора.
+    REQUIRE(history.canRedo());
+    history.redo(splines);
+    CHECK(splines == TerrainSplines{});
+    history.undo(splines);
+    point.setHeight(splines, .73f);
+    history.record(splines);
+    CHECK_FALSE(history.canRedo());
+    history.redo(splines);
+    CHECK(point.height(splines) == .73f);
+    history.undo(splines);
+    CHECK(splines == edited);
+}
+
+TEST_CASE("История сплайнов хранит 64 последних состояния") {
+    TerrainSplines splines;
+    SplineCursor point;
+    SplineHistory history;
+    for (int i = 0; i < 80; ++i) {
+        point.setHeight(splines, (400 + i) / 1000.f);
+        history.record(splines);
+    }
+    for (int i = 79; i >= 16; --i) {
+        CHECK(point.height(splines) == (400 + i) / 1000.f);
+        CHECK(history.matches(splines));
+        history.undo(splines);
+    }
+    CHECK_FALSE(history.canUndo());
+    CHECK(point.height(splines) == .416f);
 }
 
 TEST_CASE("Три сечения рельефа проходят через выбранный узел") {

@@ -7,6 +7,8 @@
 
 namespace genesis {
 
+struct VisualMap;
+
 struct OrbitCamera {
     float yaw = -0.55f;
     float pitch = 0.78f;

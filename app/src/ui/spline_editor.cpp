@@ -39,13 +39,30 @@ void textAt(ImDrawList& draw, ImVec2 pos, ImU32 color, const char* text, float a
 }
 
 struct Plot {
+    const TerrainSplines& splines;
+    Axis axis;
     float x, y, width, height;
 
     ImVec2 point(float input, float h) const {
         return {x + (input + 1.f) * .5f * width, y + (1.f - h) * height};
     }
 
-    void grid(ImDrawList& draw, const TerrainSplines& splines, Axis axis, float selectedX) const {
+    std::optional<SplineCursor> nearest(SplineCursor cursor, ImVec2 mouse, float radius) const {
+        std::optional<SplineCursor> result;
+        const auto inputs = splineKnots(splines, axis);
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
+            cursor.index(axis) = i;
+            const auto pos = point(inputs[i], cursor.height(splines));
+            const float distance = std::hypot(pos.x - mouse.x, pos.y - mouse.y);
+            if (distance < radius) {
+                result = cursor;
+                radius = distance;
+            }
+        }
+        return result;
+    }
+
+    void grid(ImDrawList& draw, float selectedX) const {
         const float unit = ImGui::GetFontSize();
         const float sea = point(0, splines.coastHeight()).y;
         draw.AddRectFilled({x, sea}, {x + width, y + height}, IM_COL32(43, 105, 163, 42));
@@ -74,7 +91,7 @@ struct Plot {
         }
     }
 
-    void curve(ImDrawList& draw, const TerrainSplines& splines, Axis axis, SplineCursor cursor) const {
+    void curve(ImDrawList& draw, SplineCursor cursor) const {
         const float unit = ImGui::GetFontSize();
         const auto color = label(axis).color;
         const auto inputs = splineKnots(splines, axis);
@@ -109,6 +126,21 @@ struct Plot {
     }
 };
 
+void pointTooltip(const TerrainSplines& splines, Axis axis, SplineCursor point) {
+    const auto i = point.index(axis);
+    const auto x = splineKnots(splines, axis)[i];
+    const auto h = point.height(splines);
+    const auto name = label(axis).shortName;
+    if (point.canDragHeight(axis)) {
+        const bool coast = axis == Axis::Continentalness && i == splines.coastIndex;
+        const auto [low, high] = point.heightRange(splines);
+        ImGui::SetTooltip("%s%s %+.3f    H %.3f\nВысота от %.3f до %.3f",
+                          coast ? "Берег    " : "", name, x, h, low, high);
+    } else {
+        ImGui::SetTooltip("%s %+.3f    H %.3f\nВысота дна и берега задаётся на графике C.", name, x, h);
+    }
+}
+
 } // namespace
 
 void SplineEditor::toolbar(TerrainSplines& splines) {
@@ -119,15 +151,15 @@ void SplineEditor::toolbar(TerrainSplines& splines) {
     ImGui::PopFont();
     const float button = 6.1f * unit;
     ImGui::SameLine(right - 3 * button - 2 * ImGui::GetStyle().ItemSpacing.x);
-    ImGui::BeginDisabled(position_ == 0);
+    ImGui::BeginDisabled(!history_.canUndo());
     if (ImGui::Button("Отменить", {button, 0}) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z)) {
-        if (position_ > 0) { splines = history_[--position_]; }
+        history_.undo(splines);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(position_ + 1 >= history_.size());
+    ImGui::BeginDisabled(!history_.canRedo());
     if (ImGui::Button("Повторить", {button, 0}) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y)) {
-        if (position_ + 1 < history_.size()) { splines = history_[++position_]; }
+        history_.redo(splines);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -142,8 +174,8 @@ void SplineEditor::toolbar(TerrainSplines& splines) {
 void SplineEditor::coordinates(TerrainSplines& splines) {
     const float width = ImGui::GetContentRegionAvail().x;
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
-    const float labels = ImGui::CalcTextSize("C").x + ImGui::CalcTextSize("E").x +
-                         ImGui::CalcTextSize("P&V").x + ImGui::CalcTextSize("Высота H").x;
+    float labels = ImGui::CalcTextSize("Высота H").x;
+    for (const auto axis : kAxes) { labels += ImGui::CalcTextSize(label(axis).shortName).x; }
     const float field = (width - labels - 10 * spacing) / 4;
     for (const auto axis : kAxes) {
         const auto info = label(axis);
@@ -197,18 +229,13 @@ void SplineEditor::graph(TerrainSplines& splines, Axis axis, float height) {
 
     const float center = top.y + unit * 1.16f;
     textAt(draw, {top.x + unit, center}, info.color, info.name);
-    char fixed[96]{};
-    switch (axis) {
-    case Axis::Continentalness:
-        std::snprintf(fixed, sizeof fixed, "E %+.3f    P&V %+.3f", splines.erosion[cursor_.e], splines.peaksValleys[cursor_.p]);
-        break;
-    case Axis::Erosion:
-        std::snprintf(fixed, sizeof fixed, "C %+.3f    P&V %+.3f", splines.continentalness[cursor_.c], splines.peaksValleys[cursor_.p]);
-        break;
-    case Axis::PeaksValleys:
-        std::snprintf(fixed, sizeof fixed, "C %+.3f    E %+.3f", splines.continentalness[cursor_.c], splines.erosion[cursor_.e]);
-        break;
-    }
+    // В заголовке остаются две другие координаты в порядке C, E, P&V.
+    const auto first = axis == Axis::Continentalness ? Axis::Erosion : Axis::Continentalness;
+    const auto second = axis == Axis::PeaksValleys ? Axis::Erosion : Axis::PeaksValleys;
+    const auto value = [&](Axis a) { return splineKnots(splines, a)[cursor_.index(a)]; };
+    char fixed[96];
+    std::snprintf(fixed, sizeof fixed, "%s %+.3f    %s %+.3f",
+                  label(first).shortName, value(first), label(second).shortName, value(second));
     textAt(draw, {right - unit * 8.6f, center}, kMuted, fixed, 1.f);
     ImGui::SetCursorScreenPos({right - 7.3f * unit, center - ImGui::GetFrameHeight() * .5f});
     ImGui::BeginDisabled(selected == 0);
@@ -221,47 +248,22 @@ void SplineEditor::graph(TerrainSplines& splines, Axis axis, float height) {
     if (ImGui::ArrowButton("##next", ImGuiDir_Right)) { ++selected; }
     ImGui::EndDisabled();
 
-    const Plot plot{top.x + 3.2f * unit, top.y + 2.65f * unit, width - 4.7f * unit, height - 4.65f * unit};
+    const Plot plot{splines, axis, top.x + 3.2f * unit, top.y + 2.65f * unit,
+                    width - 4.7f * unit, height - 4.65f * unit};
     const float hit = .65f * unit;
     ImGui::SetCursorScreenPos({plot.x - hit, plot.y - hit});
     ImGui::InvisibleButton("##curve", {plot.width + 2 * hit, plot.height + 2 * hit});
-    if (ImGui::IsItemHovered() && !dragAxis_) {
-        const auto mouse = ImGui::GetMousePos();
-        auto nearest = inputs.size();
-        float distance = hit;
-        for (std::size_t i = 0; i < inputs.size(); ++i) {
-            SplineCursor test = cursor_;
-            test.index(axis) = i;
-            const auto point = plot.point(inputs[i], test.height(splines));
-            const float d = std::hypot(point.x - mouse.x, point.y - mouse.y);
-            if (d < distance) {
-                nearest = i;
-                distance = d;
-            }
-        }
-        if (nearest < inputs.size()) {
+    if (ImGui::IsItemHovered() && !drag_) {
+        if (const auto point = plot.nearest(cursor_, ImGui::GetMousePos(), hit)) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            SplineCursor test = cursor_;
-            test.index(axis) = nearest;
-            const bool coast = axis == Axis::Continentalness && nearest == splines.coastIndex;
-            if (test.canDragHeight(axis)) {
-                const auto [low, high] = test.heightRange(splines);
-                ImGui::SetTooltip("%s%s %+.3f    H %.3f\nВысота от %.3f до %.3f", coast ? "Берег    " : "",
-                                  info.shortName, inputs[nearest], test.height(splines), low, high);
-            } else {
-                ImGui::SetTooltip("%s %+.3f    H %.3f\nВысота дна и берега задаётся на графике C.",
-                                  info.shortName, inputs[nearest], test.height(splines));
-            }
+            pointTooltip(splines, axis, *point);
             if (ImGui::IsItemActivated()) {
-                selected = nearest;
-                dragAxis_ = axis;
-                dragX_ = inputs[nearest];
-                dragHeight_ = cursor_.height(splines);
-                continuingDrag_ = false;
+                cursor_ = *point;
+                drag_.emplace(splines, cursor_, axis);
             }
         }
     }
-    if (ImGui::IsItemActive() && dragAxis_ == axis) {
+    if (ImGui::IsItemActive() && drag_ && drag_->axis() == axis) {
         const bool lockX = ImGui::GetIO().KeyShift || selected == 0 || selected + 1 == inputs.size();
         if (cursor_.canDragHeight(axis)) {
             ImGui::SetMouseCursor(lockX ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeAll);
@@ -269,11 +271,10 @@ void SplineEditor::graph(TerrainSplines& splines, Axis axis, float height) {
             ImGui::SetMouseCursor(lockX ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_ResizeEW);
         }
         const auto delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 1.f);
-        cursor_.dragPoint(splines, axis, lockX ? dragX_ : dragX_ + delta.x * 2.f / plot.width,
-                          dragHeight_ - delta.y / plot.height);
+        drag_->move(splines, delta.x * 2.f / plot.width, -delta.y / plot.height, lockX);
     }
-    plot.grid(draw, splines, axis, inputs[selected]);
-    plot.curve(draw, splines, axis, cursor_);
+    plot.grid(draw, inputs[selected]);
+    plot.curve(draw, cursor_);
     ImGui::SetCursorScreenPos({top.x, top.y + height - unit});
     ImGui::Dummy({width, unit});
     ImGui::PopID();
@@ -281,18 +282,11 @@ void SplineEditor::graph(TerrainSplines& splines, Axis axis, float height) {
 
 bool SplineEditor::draw(TerrainSplines& splines) {
     // Сброс из основной панели также можно отменить в редакторе.
-    const auto record = [&] {
-        constexpr std::size_t maxStates = 64;
-        if (!history_.empty()) { history_.resize(position_ + 1); }
-        if (history_.size() == maxStates) { history_.erase(history_.begin()); }
-        history_.push_back(splines);
-        position_ = history_.size() - 1;
-    };
-    if (history_.empty() || history_[position_] != splines) {
-        record();
-        dragAxis_.reset();
+    if (!history_.matches(splines)) {
+        history_.record(splines);
+        drag_.reset();
     }
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { dragAxis_.reset(); }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { drag_.reset(); }
     const auto before = splines;
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -330,14 +324,7 @@ bool SplineEditor::draw(TerrainSplines& splines) {
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar(3);
 
-    if (splines != history_[position_]) {
-        if (dragAxis_ && continuingDrag_) {
-            history_[position_] = splines;
-        } else {
-            record();
-            continuingDrag_ = dragAxis_.has_value();
-        }
-    }
+    history_.record(splines, drag_.has_value());
     return splines != before;
 }
 

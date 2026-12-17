@@ -1,4 +1,4 @@
-#include "ui/spline_cursor.hpp"
+#include "spline_state.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -48,13 +48,6 @@ bool SplineCursor::canDragHeight(SplineAxis axis) const {
     return axis == SplineAxis::Continentalness || c > TerrainSplines::coastIndex;
 }
 
-void SplineCursor::dragPoint(TerrainSplines& splines, SplineAxis axis, float x, float h) {
-    setCoordinate(splines, axis, x);
-    if (canDragHeight(axis)) {
-        setHeight(splines, h);
-    }
-}
-
 void SplineCursor::setCoordinate(TerrainSplines& splines, SplineAxis axis, float x) {
     auto values = knots(splines, axis);
     const auto i = index(axis);
@@ -92,6 +85,48 @@ void SplineCursor::setHeight(TerrainSplines& splines, float h) const {
     if (lower <= upper) {
         splines.setHeight(c, e, p, std::clamp(rounded(h), lower, upper));
     }
+}
+
+SplineDrag::SplineDrag(const TerrainSplines& splines, SplineCursor point, SplineAxis axis)
+    : point_(point), axis_(axis), x_(splineKnots(splines, axis)[point.index(axis)]),
+      height_(point.height(splines)) {}
+
+void SplineDrag::move(TerrainSplines& splines, float dx, float dh, bool lockX) {
+    point_.setCoordinate(splines, axis_, lockX ? x_ : x_ + dx);
+    if (point_.canDragHeight(axis_)) {
+        point_.setHeight(splines, height_ + dh);
+    }
+}
+
+bool SplineHistory::matches(const TerrainSplines& splines) const {
+    return !states_.empty() && states_[position_] == splines;
+}
+
+void SplineHistory::record(const TerrainSplines& splines, bool dragging) {
+    constexpr std::size_t maxStates = 64;
+    if (!dragging) { mergingDrag_ = false; }
+    if (matches(splines)) { return; }
+
+    // Первое смещение добавляет шаг, остальные обновляют его до отпускания кнопки.
+    if (mergingDrag_) {
+        states_.back() = splines;
+        return;
+    }
+    if (canRedo()) { states_.resize(position_ + 1); }
+    if (states_.size() == maxStates) { states_.pop_front(); }
+    states_.push_back(splines);
+    position_ = states_.size() - 1;
+    mergingDrag_ = dragging;
+}
+
+void SplineHistory::undo(TerrainSplines& splines) {
+    mergingDrag_ = false;
+    if (canUndo()) { splines = states_[--position_]; }
+}
+
+void SplineHistory::redo(TerrainSplines& splines) {
+    mergingDrag_ = false;
+    if (canRedo()) { splines = states_[++position_]; }
 }
 
 } // namespace genesis

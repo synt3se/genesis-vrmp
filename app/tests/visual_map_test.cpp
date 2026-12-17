@@ -3,9 +3,9 @@
 
 #include "doctest.h"
 
+#include "cartography/map_image.hpp"
 #include "genesis/generation.hpp"
 #include "genesis/sea_level.hpp"
-#include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -20,7 +20,7 @@ TEST_CASE("Отметка берега в легенде остаётся общ
     }
 }
 
-TEST_CASE("Слой воды одинаков для сгенерированного мира и снимка его поверхности") {
+TEST_CASE("Снимок и исходная карта одинаково отображают рельеф, высоты и водоёмы") {
     GenerationRequest request;
     request.spec.width = 42;
     request.spec.height = 65;
@@ -37,10 +37,12 @@ TEST_CASE("Слой воды одинаков для сгенерированн�
         snapshot.water.push_back(world.water.at(i));
         snapshot.depths.push_back(world.waterDepthAt(i));
     }
-    const auto generated = paintWaterMap(VisualMap{world});
-    const auto loaded = paintWaterMap(VisualMap{snapshot});
-    REQUIRE_FALSE(generated.pixels.empty());
-    CHECK(generated.pixels == loaded.pixels);
+    for (auto layer : {MapLayer::Terrain, MapLayer::Elevation, MapLayer::Water}) {
+        const auto generated = paintMap(VisualMap{world}, {.layer = layer});
+        const auto loaded = paintMap(VisualMap{snapshot}, {.layer = layer});
+        REQUIRE_FALSE(generated.pixels.empty());
+        CHECK(generated.pixels == loaded.pixels);
+    }
 }
 
 TEST_CASE("Снимок v2 передаёт глубину озера и распознаёт сушу") {

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -35,32 +34,39 @@ enum class GenerationStage {
     Terrain, Water
 };
 
-class Pipeline;
-
 // Один генератор хранит один мир. Заимствованные данные действительны до его обновления.
 class WorldGenerator {
 public:
-    WorldGenerator();
-    ~WorldGenerator();
-    WorldGenerator(WorldGenerator&&) noexcept;
-    WorldGenerator& operator=(WorldGenerator&&) noexcept;
+    WorldGenerator() = default;
+    WorldGenerator(WorldGenerator&&) noexcept = default;
+    WorldGenerator& operator=(WorldGenerator&&) noexcept = default;
 
     // generate начинает заново, update повторно использует готовые расчёты.
     // При ошибке исходный запрос и мир сохраняются.
-    [[nodiscard]] std::optional<InputError> generate(const GenerationRequest& request);
-    [[nodiscard]] std::optional<InputError> update(const GenerationRequest& request);
+    [[nodiscard]] std::optional<InputError> generate(const GenerationRequest& request) {
+        return run(request, true);
+    }
+    [[nodiscard]] std::optional<InputError> update(const GenerationRequest& request) {
+        return run(request, false);
+    }
 
     // Генерирует рельеф и водоёмы, повторно используя готовые расчёты.
-    [[nodiscard]] std::optional<InputError> generateTerrain(const GenerationRequest& request = {});
+    [[nodiscard]] std::optional<InputError> generateTerrain(const GenerationRequest& request = {}) {
+        return update(request);
+    }
 
-    [[nodiscard]] const GenerationRequest& request() const;
-    [[nodiscard]] const World& world() const;
+    [[nodiscard]] const GenerationRequest& request() const { return result_.request; }
+    [[nodiscard]] const World& world() const { return result_.world; }
     // Обновлённые поля последнего успешного вызова.
-    [[nodiscard]] std::span<const GenerationStage> changes() const;
+    [[nodiscard]] std::span<const GenerationStage> changes() const { return changes_; }
     [[nodiscard]] bool changed(GenerationStage stage) const;
 
 private:
-    std::unique_ptr<Pipeline> pipeline_;
+    friend GenerationResult generateWorld(const GenerationRequest& request);
+    [[nodiscard]] std::optional<InputError> run(const GenerationRequest& request, bool restart);
+
+    GenerationOutcome result_;
+    std::span<const GenerationStage> changes_;
 };
 
 } // namespace genesis

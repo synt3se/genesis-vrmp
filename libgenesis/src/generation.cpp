@@ -1,11 +1,14 @@
 #include "genesis/generation.hpp"
 
+#include <algorithm>
+#include <array>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <utility>
 
-#include "pipeline.hpp"
+#include "terrain.hpp"
 
 namespace genesis {
 namespace {
@@ -32,15 +35,13 @@ std::optional<InputError> validateSplines(const TerrainSplines& splines) {
     }
     for (std::size_t c = 0; c < splines.heights.size(); ++c) {
         const auto& section = splines.heights[c];
-        for (const auto& profile : section) {
-            for (float height : profile) {
-                if (c <= TerrainSplines::coastIndex) {
-                    if (!(height >= 0.f && height <= shore && height == section[0][0])) {
-                        return InputError{field, "В каждом узле дна и берега нужна общая высота от 0 до уровня воды."};
-                    }
-                } else if (!(height > shore && height <= 1.f)) {
-                    return InputError{field, "Высота суши должна быть выше берега и не превышать 1."};
+        for (float height : section | std::views::join) {
+            if (c <= TerrainSplines::coastIndex) {
+                if (!(height >= 0.f && height <= shore && height == section[0][0])) {
+                    return InputError{field, "В каждом узле дна и берега нужна общая высота от 0 до уровня воды."};
                 }
+            } else if (!(height > shore && height <= 1.f)) {
+                return InputError{field, "Высота суши должна быть выше берега и не превышать 1."};
             }
         }
     }
@@ -58,65 +59,57 @@ std::optional<InputError> validate(const WorldSpec& spec) {
         }
     };
 
+    const auto& terrain = spec.terrain;
     check("width", spec.width, limits::side);
     check("height", spec.height, limits::side);
-    check("terrain.continentalnessScale", spec.terrain.continentalnessScale, limits::continentalnessScale);
-    check("terrain.erosionScale", spec.terrain.erosionScale, limits::erosionScale);
-    check("terrain.peaksValleysScale", spec.terrain.peaksValleysScale, limits::peaksValleysScale);
-    check("terrain.erosionBias", spec.terrain.erosionBias, limits::erosionBias);
+    check("terrain.continentalnessScale", terrain.continentalnessScale, limits::continentalnessScale);
+    check("terrain.erosionScale", terrain.erosionScale, limits::erosionScale);
+    check("terrain.peaksValleysScale", terrain.peaksValleysScale, limits::peaksValleysScale);
+    check("terrain.erosionBias", terrain.erosionBias, limits::erosionBias);
     if (error) { return error; }
-    return validateSplines(spec.terrain.splines);
+    return validateSplines(terrain.splines);
 }
 
 } // namespace
 
-std::optional<InputError> Pipeline::run(const GenerationRequest& request, bool restart) {
-    if (auto error = validate(request.spec)) {
+GenerationResult generateWorld(const GenerationRequest& request) {
+    WorldGenerator generator;
+    if (auto error = generator.generate(request)) {
+        return std::move(*error);
+    }
+    return std::move(generator.result_);
+}
+
+std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, bool restart) {
+    const auto& spec = request.spec;
+    if (auto error = validate(spec)) {
         return error;
     }
-    evaluate(request, restart);
+
+    auto& world = result_.world;
+    const auto& previous = result_.request.spec;
+    const bool noiseChanged = restart || world.terrain.samples.empty() || request.seed != result_.request.seed ||
+                              spec.width != previous.width || spec.height != previous.height ||
+                              !spec.terrain.sameNoise(previous.terrain);
+    changes_ = {};
+    if (noiseChanged) {
+        world.size = {spec.width, spec.height};
+        world.seed = request.seed;
+        sampleTerrainNoise(world.terrain, world.size, world.seed, spec.terrain);
+    }
+    // При перетаскивании узлов повторно используем уже рассчитанные поля шума.
+    if (noiseChanged || spec.terrain.splines != previous.terrain.splines) {
+        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water};
+        applyTerrainSplines(world.terrain, spec.terrain.splines);
+        world.water = WaterBodies(world.size, world.terrain.elevation, spec.terrain.splines);
+        changes_ = stages;
+    }
+    result_.request = request;
     return {};
 }
 
-GenerationResult generateWorld(const GenerationRequest& request) {
-    Pipeline pipeline;
-    if (const auto error = pipeline.run(request, true)) {
-        return *error;
-    }
-    return std::move(pipeline.result);
-}
-
-WorldGenerator::WorldGenerator() : pipeline_(std::make_unique<Pipeline>()) {}
-WorldGenerator::~WorldGenerator() = default;
-WorldGenerator::WorldGenerator(WorldGenerator&&) noexcept = default;
-WorldGenerator& WorldGenerator::operator=(WorldGenerator&&) noexcept = default;
-
-std::optional<InputError> WorldGenerator::generate(const GenerationRequest& request) {
-    return pipeline_->run(request, true);
-}
-
-std::optional<InputError> WorldGenerator::update(const GenerationRequest& request) {
-    return pipeline_->run(request, false);
-}
-
-std::optional<InputError> WorldGenerator::generateTerrain(const GenerationRequest& request) {
-    return update(request);
-}
-
-const GenerationRequest& WorldGenerator::request() const {
-    return pipeline_->result.request;
-}
-
-const World& WorldGenerator::world() const {
-    return pipeline_->result.world;
-}
-
-std::span<const GenerationStage> WorldGenerator::changes() const {
-    return pipeline_->changes;
-}
-
 bool WorldGenerator::changed(GenerationStage stage) const {
-    return pipeline_->changed(stage);
+    return std::ranges::find(changes_, stage) != changes_.end();
 }
 
 } // namespace genesis

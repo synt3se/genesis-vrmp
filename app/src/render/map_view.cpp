@@ -4,71 +4,73 @@
 #include <limits>
 #include <utility>
 
-#include "cartography/pixel_image.hpp"
 #include "genesis/grid.hpp"
-#include "visual_map.hpp"
+#include "ui/minimap.hpp"
 
 namespace genesis {
-
 namespace {
 
-constexpr int kBytesPerPixel = 4;
-static_assert(sizeof(decltype(PixelImage::pixels)::value_type) == kBytesPerPixel);
-constexpr float kZoomStep = 1.15f;  // множитель зума на одно деление колеса
-constexpr SDL_Color kHoverColor{255, 255, 255, 110};
-constexpr SDL_Color kSelectedColor{255, 210, 60, 255};
-
-TexturePtr createMapTexture(SDL_Renderer* renderer, int32_t width, int32_t height) {
-    // STREAMING: текстура перезаливается при каждой перегенерации
-    TexturePtr texture(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                         width, height));
-    if (!texture) {
-        SDL_Log("SDL_CreateTexture: %s", SDL_GetError());
-        return nullptr;
-    }
-    // PIXELART сохраняет клетки резкими и одинаковой ширины при дробном зуме
-    if (!SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_PIXELART)) {
-        SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST);
-    }
-    return texture;
-}
+constexpr int kBytesPerPixel = sizeof(Pixel);
+static_assert(kBytesPerPixel == 4);
+constexpr float kZoomStep = 1.15f;
+constexpr float kDragThreshold = 4.0f;
+constexpr Pixel kHoverColor{255, 255, 255, 110};
+constexpr Pixel kSelectedColor{255, 210, 60, 255};
 
 bool upload(SDL_Renderer* renderer, TexturePtr& texture, const PixelImage& image) {
-    TexturePtr next;
+    // При изменении размера сохраняем старую текстуру до успешной загрузки новой.
+    TexturePtr replacement;
     if (!texture || texture->w != image.width || texture->h != image.height) {
-        next = createMapTexture(renderer, image.width, image.height);
-        if (!next) { return false; }
+        replacement.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
+                                            image.width, image.height));
+        if (!replacement) {
+            SDL_Log("SDL_CreateTexture: %s", SDL_GetError());
+            return false;
+        }
+        if (!SDL_SetTextureScaleMode(replacement.get(), SDL_SCALEMODE_PIXELART)) {
+            SDL_SetTextureScaleMode(replacement.get(), SDL_SCALEMODE_NEAREST);
+        }
     }
-    auto* target = next ? next.get() : texture.get();
+    auto* target = replacement ? replacement.get() : texture.get();
     if (!SDL_UpdateTexture(target, nullptr, image.pixels.data(), image.width * kBytesPerPixel)) {
         SDL_Log("SDL_UpdateTexture: %s", SDL_GetError());
         return false;
     }
-    if (next) { texture = std::move(next); }
+    if (replacement) { texture = std::move(replacement); }
     return true;
+}
+
+void highlightCell(TerrainFrame& frame, int32_t cell) {
+    if (cell < 0) { return; }
+    for (std::size_t i = 0; i < frame.cells.size(); ++i) {
+        if (frame.cells[i] != cell) { continue; }
+        auto& pixel = frame.image.pixels[i];
+        pixel = mixRgb(pixel, kSelectedColor, .8f);
+    }
+}
+
+float distance(SDL_FPoint a, SDL_FPoint b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
 }
 
 } // namespace
 
 bool MapView::setBackground(SDL_Renderer* renderer, PixelImage image) {
-    const int columns = image.width;
-    const int rows = image.height;
-    if (columns <= 0 || rows <= 0 || int64_t{columns} * rows > std::numeric_limits<int32_t>::max() ||
+    const auto count = int64_t{image.width} * image.height;
+    if (image.width <= 0 || image.height <= 0 || count > std::numeric_limits<int32_t>::max() ||
         image.width > std::numeric_limits<int>::max() / kBytesPerPixel ||
-        static_cast<uint64_t>(image.width) * image.height != image.pixels.size()) {
+        static_cast<std::size_t>(count) != image.pixels.size()) {
         SDL_Log("Invalid map or image dimensions");
         return false;
     }
-
     if (!upload(renderer, texture_, image)) { return false; }
-    minimap_.setBackground(renderer, image, columns, rows);
+
+    const bool resized = image.width != colors_.width || image.height != colors_.height;
+    minimap_.reset();
     colors_ = std::move(image);
-    dirty_ = true;
-    if (columns != columns_ || rows != rows_) {
-        columns_ = columns;
-        rows_ = rows;
-        selectedCell_ = -1;
-        autoFit_ = true;
+    frameDirty_ = true;
+    if (resized) {
+        clearSelection();
         fit();
     }
     return true;
@@ -77,107 +79,46 @@ bool MapView::setBackground(SDL_Renderer* renderer, PixelImage image) {
 bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display) {
     threeD_ = display.threeD;
     if (!threeD_ || viewport_.w < 1 || viewport_.h < 1) { return true; }
-    if (!dirty_ && wireframe_ == display.wireframe) { return true; }
+    if (!frameDirty_ && frameWireframe_ == display.wireframe) { return true; }
 
     auto frame = renderTerrain3D(map, colors_, display, orbit_, static_cast<int>(viewport_.w),
                                  static_cast<int>(viewport_.h));
-    if (selectedCell_ >= 0) {
-        for (std::size_t i = 0; i < frame.cells.size(); ++i) {
-            if (frame.cells[i] == selectedCell_) {
-                frame.image.pixels[i] = mixRgb(frame.image.pixels[i], {255, 210, 60, 255}, .8f);
-            }
-        }
-    }
+    highlightCell(frame, selectedCell_);
     if (frame.image.pixels.empty() || !upload(renderer, preview_, frame.image)) {
         threeD_ = false;
         return false;
     }
     frame_ = std::move(frame);
-    dirty_ = false;
-    wireframe_ = display.wireframe;
+    frameDirty_ = false;
+    frameWireframe_ = display.wireframe;
     return true;
 }
 
 void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent) {
     if (!texture_) { return; }
-    // Координаты окна и рендерера расходятся при масштабировании экрана
     SDL_Event event = windowEvent;
     SDL_ConvertEventToRenderCoordinates(renderer, &event);
 
     switch (event.type) {
-    case SDL_EVENT_MOUSE_MOTION: {
-        const SDL_FPoint now{event.motion.x, event.motion.y};
-        // Разница позиций, а не xrel: позиции уже в координатах рендерера
-        if (mouseInWindow_) {
-            const float dx = now.x - mouse_.x, dy = now.y - mouse_.y;
-            if (event.motion.state & SDL_BUTTON_RMASK) {
-                if (threeD_) {
-                    orbit_.offsetX += dx;
-                    orbit_.offsetY += dy;
-                    dirty_ = true;
-                } else {
-                    pan(camera_, dx, dy);
-                    clampToMap(camera_, columns_, rows_, viewport_);
-                    autoFit_ = false;
-                }
-            } else if (threeD_ && leftDown_ && (event.motion.state & SDL_BUTTON_LMASK) &&
-                       std::hypot(now.x - press_.x, now.y - press_.y) >= 4) {
-                orbit_.rotate(dx, dy);
-                dirty_ = true;
-            }
-        }
-        mouse_ = now;
-        mouseInWindow_ = true;
+    case SDL_EVENT_MOUSE_MOTION:
+        moveMouse({event.motion.x, event.motion.y}, event.motion.state);
         break;
-    }
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-        mouseInWindow_ = false;
+        clearHover();
         break;
-    case SDL_EVENT_MOUSE_WHEEL: {
-        // Степень, потому что тачпад присылает дробные деления
-        float notches = event.wheel.y;
-        if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-            notches = -notches;
-        }
-        if (threeD_) {
-            orbit_.zoomAt(event.wheel.mouse_x - viewport_.x - viewport_.w * .5f,
-                          event.wheel.mouse_y - viewport_.y - viewport_.h * .5f, notches);
-            dirty_ = true;
-            break;
-        }
-        zoomAt(camera_, SDL_FPoint{event.wheel.mouse_x, event.wheel.mouse_y}, std::pow(kZoomStep, notches));
-        clampToMap(camera_, columns_, rows_, viewport_);
-        autoFit_ = false;
+    case SDL_EVENT_MOUSE_WHEEL:
+        zoom(event.wheel);
         break;
-    }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-        const SDL_FPoint point{event.button.x, event.button.y};
-        if (event.button.button == SDL_BUTTON_LEFT && SDL_PointInRectFloat(&point, &viewport_)) {
-            if (threeD_) {
-                press_ = mouse_ = point;
-                leftDown_ = mouseInWindow_ = true;
-            } else {
-                selectedCell_ = cellAt(point);
-                dirty_ = true;
-            }
-        }
-        break;
-    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (event.button.button == SDL_BUTTON_LEFT && leftDown_) {
-            leftDown_ = false;
-            if (threeD_ && std::hypot(event.button.x - press_.x, event.button.y - press_.y) < 4) {
-                selectedCell_ = cellAt({event.button.x, event.button.y});
-                dirty_ = true;
-            }
-        }
+        handleButton(event.button);
         break;
     case SDL_EVENT_KEY_DOWN:
-        if (event.key.key == SDLK_HOME && threeD_) {
+        if (event.key.key != SDLK_HOME) { break; }
+        if (threeD_) {
             orbit_ = {};
-            dirty_ = true;
-        } else if (event.key.key == SDLK_HOME) {
-            autoFit_ = true;
+            frameDirty_ = true;
+        } else {
             fit();
         }
         break;
@@ -186,42 +127,106 @@ void MapView::handleEvent(SDL_Renderer* renderer, const SDL_Event& windowEvent) 
     }
 }
 
-void MapView::setViewport(const SDL_FRect& area) {
-    if (SDL_RectsEqualFloat(&area, &viewport_)) {
+void MapView::moveMouse(SDL_FPoint point, SDL_MouseButtonFlags buttons) {
+    // Разность преобразованных позиций учитывает масштаб экрана.
+    const auto previous = std::exchange(mouse_, point);
+    if (!previous) { return; }
+    const float dx = point.x - previous->x;
+    const float dy = point.y - previous->y;
+    if (buttons & SDL_BUTTON_RMASK) {
+        if (!threeD_) {
+            pan(camera_, dx, dy);
+            clampCamera();
+            return;
+        }
+        orbit_.offsetX += dx;
+        orbit_.offsetY += dy;
+        frameDirty_ = true;
+    } else if (threeD_ && press_ && (buttons & SDL_BUTTON_LMASK) && distance(point, *press_) >= kDragThreshold) {
+        orbit_.rotate(dx, dy);
+        frameDirty_ = true;
+    }
+}
+
+void MapView::handleButton(const SDL_MouseButtonEvent& button) {
+    if (button.button != SDL_BUTTON_LEFT) { return; }
+    const SDL_FPoint point{button.x, button.y};
+    // В 2D выбираем клетку при нажатии, в 3D ждём отпускания для отличия от поворота.
+    if (button.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        const auto start = std::exchange(press_, std::nullopt);
+        if (threeD_ && start && distance(point, *start) < kDragThreshold) {
+            selectCell(cellAt(point));
+        }
         return;
     }
+    if (!SDL_PointInRectFloat(&point, &viewport_)) { return; }
+    if (threeD_) {
+        press_ = point;
+        mouse_ = point;
+    } else {
+        selectCell(cellAt(point));
+    }
+}
+
+void MapView::zoom(const SDL_MouseWheelEvent& wheel) {
+    const float steps = wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -wheel.y : wheel.y;
+    if (threeD_) {
+        orbit_.zoomAt(wheel.mouse_x - viewport_.x - viewport_.w * .5f,
+                      wheel.mouse_y - viewport_.y - viewport_.h * .5f, steps);
+        frameDirty_ = true;
+    } else {
+        zoomAt(camera_, {wheel.mouse_x, wheel.mouse_y}, std::pow(kZoomStep, steps));
+        clampCamera();
+    }
+}
+
+void MapView::setViewport(const SDL_FRect& area) {
+    if (SDL_RectsEqualFloat(&area, &viewport_)) { return; }
     viewport_ = area;
-    dirty_ = true;
+    frameDirty_ = true;
     if (autoFit_) {
         fit();
     } else {
-        clampToMap(camera_, columns_, rows_, viewport_);
+        clampCamera();
     }
 }
 
 void MapView::fit() {
-    if (columns_ > 0 && rows_ > 0 && viewport_.w > 0.0f && viewport_.h > 0.0f) {
-        camera_ = fitCamera(columns_, rows_, viewport_);
+    autoFit_ = true;
+    if (colors_.width > 0 && colors_.height > 0 && viewport_.w > 0 && viewport_.h > 0) {
+        camera_ = fitCamera(colors_.width, colors_.height, viewport_);
     }
+}
+
+void MapView::clampCamera() {
+    autoFit_ = false;
+    clampToMap(camera_, colors_.width, colors_.height, viewport_);
 }
 
 int32_t MapView::cellAt(SDL_FPoint point) const {
     if (!SDL_PointInRectFloat(&point, &viewport_)) { return -1; }
-    if (threeD_) {
-        if (dirty_) { return -1; }
-        return frame_.pick(static_cast<int>(point.x - viewport_.x), static_cast<int>(point.y - viewport_.y));
-    }
-    return pickCell(camera_, point, columns_, rows_);
+    if (!threeD_) { return pickCell(camera_, point, colors_.width, colors_.height); }
+    if (frameDirty_) { return -1; }
+    return frame_.pick(static_cast<int>(point.x - viewport_.x), static_cast<int>(point.y - viewport_.y));
+}
+
+void MapView::selectCell(int32_t cell) {
+    selectedCell_ = cell;
+    frameDirty_ = true;
 }
 
 int32_t MapView::hoveredCell() const {
-    return mouseInWindow_ ? cellAt(mouse_) : -1;
+    return mouse_ ? cellAt(*mouse_) : -1;
 }
 
-void MapView::drawMinimap(const VisualMap& map) {
-    if (minimap_.draw(camera_, viewport_, map)) {
-        autoFit_ = false;
-    }
+void MapView::drawMinimap(SDL_Renderer* renderer) {
+    if (viewport_.w <= 0 || viewport_.h <= 0) { return; }
+    if (camera_.zoom * colors_.width <= viewport_.w + .5f &&
+        camera_.zoom * colors_.height <= viewport_.h + .5f) { return; }
+
+    // ImGui меняет фильтр текстуры. Загружаем отдельную копию только при увеличении карты.
+    if (!minimap_ && !upload(renderer, minimap_, colors_)) { return; }
+    if (minimapSection(camera_, viewport_, minimap_.get())) { autoFit_ = false; }
 }
 
 void MapView::draw(SDL_Renderer* renderer) {
@@ -230,7 +235,7 @@ void MapView::draw(SDL_Renderer* renderer) {
         return;
     }
     if (!texture_) { return; }
-    const SDL_FRect mapWorld{0.0f, 0.0f, static_cast<float>(columns_), static_cast<float>(rows_)};
+    const SDL_FRect mapWorld{0.f, 0.f, static_cast<float>(colors_.width), static_cast<float>(colors_.height)};
     const SDL_FRect mapScreen = worldToScreen(camera_, mapWorld);
     SDL_RenderTexture(renderer, texture_.get(), nullptr, &mapScreen);
 
@@ -239,14 +244,12 @@ void MapView::draw(SDL_Renderer* renderer) {
     drawCellOutline(renderer, selectedCell_, kSelectedColor);
 }
 
-void MapView::drawCellOutline(SDL_Renderer* renderer, int32_t cell, SDL_Color color) const {
-    if (cell < 0) {
-        return;
-    }
-    const SDL_FRect cellWorld{static_cast<float>(cellX(cell, columns_)),
-                              static_cast<float>(cellY(cell, columns_)), 1.0f, 1.0f};
+void MapView::drawCellOutline(SDL_Renderer* renderer, int32_t cell, Pixel color) const {
+    if (cell < 0) { return; }
+    const SDL_FRect cellWorld{static_cast<float>(cellX(cell, colors_.width)),
+                              static_cast<float>(cellY(cell, colors_.width)), 1.f, 1.f};
     const SDL_FRect cellScreen = worldToScreen(camera_, cellWorld);
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_SetRenderDrawColor(renderer, color[0], color[1], color[2], color[3]);
     SDL_RenderRect(renderer, &cellScreen);
 }
 
