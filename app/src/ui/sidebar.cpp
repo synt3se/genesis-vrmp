@@ -13,41 +13,6 @@ constexpr float kSidebarWidthInFonts = 20.0f;
 constexpr float kSidebarMinWidthInFonts = 14.0f;
 constexpr float kSidebarMaxWidthShare = 0.4f;
 
-void layerSelector(MapLayer& layer, const VisualMap& map) {
-    struct Choice {
-        MapLayer value = MapLayer::Terrain;
-        const char* name = "";
-        bool available = true;
-    };
-    // У снимка сохранена только поверхность. Климат и основание под снегом есть у генератора.
-    const bool generated = map.generatedWorld() != nullptr;
-    const Choice choices[] = {
-        {MapLayer::Terrain, "Карта"}, {MapLayer::Elevation, "Высоты"}, {MapLayer::Water, "Вода"},
-        {MapLayer::Ground, "Земля без снега", generated}, {MapLayer::Temperature, "Температура", generated},
-        {MapLayer::Moisture, "Влажность", generated}, {MapLayer::Relief, "Равнины и склоны", generated}
-    };
-    const char* current = "";
-    for (const auto& choice : choices) {
-        if (layer == choice.value) {
-            current = choice.name;
-        }
-    }
-    ImGui::SetNextItemWidth(-1.0f);
-    if (!ImGui::BeginCombo("##layer", current)) {
-        return;
-    }
-    for (const auto& [value, name, available] : choices) {
-        if (!available) { continue; }
-        if (ImGui::Selectable(name, value == layer)) {
-            layer = value;
-        }
-        if (layer == value) {
-            ImGui::SetItemDefaultFocus();
-        }
-    }
-    ImGui::EndCombo();
-}
-
 } // namespace
 
 bool beginSidebar() {
@@ -71,35 +36,33 @@ void endSidebar() {
     ImGui::End();
 }
 
-bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor) {
-    if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
+bool viewSection(MapDisplay& display) {
+    ImGui::Checkbox("3D", &display.threeD);
+    if (display.threeD) {
+        ImGui::SameLine();
+        ImGui::Checkbox("Сетка", &display.wireframe);
     }
-    const MapLayer previousLayer = display.layer;
-    layerSelector(display.layer, map);
-    if (display.layer == MapLayer::Temperature) {
-        ImGui::TextWrapped("Голубой: мороз. Оранжевый: тепло.");
-    } else if (display.layer == MapLayer::Moisture) {
-        ImGui::TextWrapped("От песочного к зелёному влажность растёт.");
-    } else if (display.layer == MapLayer::Relief) {
-        ImGui::TextWrapped("Зелёный: равнины. Охра: холмы. Коричневый: крутые склоны.");
-    }
-    bool changed = display.layer != previousLayer;
-    if (display.layer == MapLayer::Water && !map.rivers.empty()) {
-        changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
-    }
-    if (display.layer == MapLayer::Terrain || display.layer == MapLayer::Ground) {
-        const float labelWidth = ImGui::CalcTextSize("рассеянный свет").x
-                               + ImGui::GetStyle().ItemInnerSpacing.x;
-        ImGui::PushItemWidth(-labelWidth);
-        changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
-        changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
-        ImGui::PopItemWidth();
-        if (hasDecor && display.layer == MapLayer::Terrain) {
-            ImGui::Checkbox("Декор", &display.showDecor);
+    int layer = static_cast<int>(display.layer);
+    const char* layers[] = {"Рельеф и вода", "Высоты", "Водоёмы"};
+    ImGui::SetNextItemWidth(-1);
+    bool changed = ImGui::Combo("##layer", &layer, layers, 3);
+    display.layer = static_cast<MapLayer>(layer);
+    if (display.threeD || display.layer == MapLayer::Terrain) {
+        ImGui::PushItemWidth(-ImGui::CalcTextSize("масштаб Z   ").x);
+        changed |= ImGui::SliderFloat("масштаб Z", &display.style.reliefExaggeration,
+                                     0.0f, 80.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        if (display.layer == MapLayer::Terrain) {
+            changed |= ImGui::SliderFloat("свет", &display.style.ambient, 0.0f, 1.0f, "%.2f",
+                                         ImGuiSliderFlags_AlwaysClamp);
         }
+        ImGui::PopItemWidth();
     }
-    ImGui::TextDisabled("ПКМ: сдвиг, колесо: зум, Home: центр");
+    if (display.threeD) {
+        ImGui::TextDisabled("ЛКМ: поворот, ПКМ: сдвиг");
+    } else {
+        ImGui::TextDisabled("ПКМ: сдвиг");
+    }
+    ImGui::TextDisabled("Колесо: зум, Home: центр");
     return changed;
 }
 
@@ -113,14 +76,12 @@ void showMapError(const std::string& message) {
     ImGui::TextWrapped("%s", message.c_str());
 }
 
-void waterLegend(std::size_t riverSegments) {
+void waterLegend() {
     if (!ImGui::CollapsingHeader("Вода на карте", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::TextUnformatted("Синим — море, бирюзовым — озёра.");
     ImGui::TextUnformatted("Чем темнее вода, тем глубже.");
-    ImGui::TextUnformatted("Голубые линии — реки.");
-    ImGui::Text("Речных отрезков: %zu", riverSegments);
 }
 
 void elevationLegend(std::optional<float> level) {

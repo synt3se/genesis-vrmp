@@ -31,9 +31,6 @@ std::optional<InputError> validate(const WorldSpec& spec) {
     check("terrain.baseAmplitude", spec.terrain.baseAmplitude, limits::baseAmplitude);
     check("terrain.foothillHeight", spec.terrain.foothillHeight, limits::foothillHeight);
     check("terrain.valleyDepth", spec.terrain.valleyDepth, limits::valleyDepth);
-    check("climate.biomeScale", spec.climate.biomeScale, limits::biomeScale);
-    check("climate.temperature", spec.climate.temperature, limits::temperature);
-    check("climate.wind", spec.climate.wind, limits::wind);
     return error;
 }
 

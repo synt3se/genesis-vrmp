@@ -6,12 +6,10 @@
 #include <string>
 #include <variant>
 
-#include "cartography/terrain_painter.hpp"
 #include "genesis/generation.hpp"
 #include "map_display.hpp"
 #include "render/map_view.hpp"
 #include "sdl_ptr.hpp"
-#include "ui/biome_legend.hpp"
 #include "ui/imgui_layer.hpp"
 #include "visual_map.hpp"
 
@@ -41,9 +39,7 @@ private:
     MapSource source_;
     MapDisplay display_;
     std::string error_;
-    TerrainPainter terrainPainter_;
     MapView mapView_;
-    BiomeLegend biomeLegend_;
 };
 
 } // namespace genesis

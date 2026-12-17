@@ -19,10 +19,10 @@ void endSidebar();
 
 // true требует пересчета мира или фонового изображения соответственно.
 bool generationSection(GenerationRequest& request);
-bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor);
+bool viewSection(MapDisplay& display);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);
-void waterLegend(std::size_t riverSegments);
+void waterLegend();
 void elevationLegend(std::optional<float> level);
 void inspectorSection(const VisualMap& map, int32_t selectedCell);
 void cellTooltip(const VisualMap& map, int32_t hoveredCell);

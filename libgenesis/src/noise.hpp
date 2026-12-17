@@ -18,6 +18,5 @@ struct TerrainSample {
 
 [[nodiscard]] std::vector<TerrainSample> terrainNoise(GridSize size, uint64_t seed,
                                                        const TerrainSettings& settings);
-[[nodiscard]] std::vector<float> rainNoise(GridSize size, uint64_t seed, float frequency);
 
 } // namespace genesis

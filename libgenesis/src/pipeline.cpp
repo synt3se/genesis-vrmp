@@ -1,143 +1,33 @@
 #include "pipeline.hpp"
 
 #include <algorithm>
-#include <initializer_list>
 
 #include "nature.hpp"
 
 namespace genesis {
-namespace {
-
-// К этому моменту обе ветви, рельеф и осадки, готовы. В журнале сохраняется
-// одинаковый порядок событий независимо от того, какая из них изменилась.
-void recordEnvironment(World& world, GenContext& context) {
-    world.log = CausalLog(world.size.area());
-    context.terrain = world.log.append(ReliefFormed{world.seed});
-    const WaterClassified water{context.spec.waterFraction, world.water.level()};
-    context.water = world.log.append(water, {context.terrain});
-
-    const auto& climate = context.spec.climate;
-    const AtmosphereCalculated event{climate.wind, climate.biomeScale};
-    context.atmosphere = climate.wind == 0
-        ? world.log.append(event, {context.terrain})
-        : world.log.append(event, {context.terrain, context.water});
-    recordRivers(world, context);
-}
-
-void recordGround(CausalLog& log, const GroundChosen& choice, const GenContext& context) {
-    // Учитываем только данные, нужные сработавшему правилу. Например, у гор нет
-    // зависимости от осадков через влажность почвы.
-    switch (choice.rule) {
-    case GroundRule::Cliff:
-    case GroundRule::Massif:
-    case GroundRule::Beach:
-        log.append(choice, {context.terrain, context.water});
-        break;
-    case GroundRule::Swamp:
-        log.append(choice, {context.water, context.land});
-        break;
-    case GroundRule::Forest:
-    case GroundRule::Desert:
-        log.append(choice, {context.land, context.atmosphere});
-        break;
-    case GroundRule::Hills:
-    case GroundRule::Grassland:
-        log.append(choice, {context.land});
-        break;
-    case GroundRule::None:
-        break;
-    }
-}
-
-void buildBiomes(World& world, const GenContext& context) {
-    world.biomes.ground.assign(world.size.area(), Biome::Grassland);
-    world.biomes.snow.assign(world.size.area(), 0);
-
-    for (int32_t cell = 0; cell < world.size.area(); ++cell) {
-        if (world.isWater(cell)) {
-            continue;
-        }
-        const auto [ground, rule] = classifyLand(world, cell);
-        world.biomes.ground[cell] = ground;
-        recordGround(world.log, {cell, rule, world.terrain.elevation[cell], world.terrain.uplift[cell]},
-                     context);
-
-        // Оба решения пишем сразу, но снег не зависит от того, что лежит под ним.
-        if (const auto snow = snowAt(world.atmosphere, cell)) {
-            world.biomes.snow[cell] = 1;
-            world.log.append(*snow, {context.water, context.atmosphere});
-        }
-    }
-}
-
-} // namespace
 
 bool Pipeline::changed(GenerationStage stage) const {
     return std::find(changes.begin(), changes.end(), stage) != changes.end();
 }
 
 void Pipeline::evaluate(const GenerationRequest& request, bool restart) {
-    using S = GenerationStage;
     auto& world = result.world;
-    const auto old = result.request.spec;
     const auto& spec = request.spec;
-    const bool resized = spec.width != world.size.width || spec.height != world.size.height;
-    const bool newMap = restart || resized || request.seed != world.seed;
-    result.request = request;
-    world.size = {spec.width, spec.height};
-    world.seed = request.seed;
+    const auto& old = result.request.spec;
+    const bool terrainChanged = restart || request.seed != world.seed || spec.terrain != old.terrain ||
+                                spec.width != world.size.width || spec.height != world.size.height;
     changes.clear();
-
-    // Узлы перечислены в топологическом порядке. Изменение любого входа
-    // распространяется на зависимые узлы за один проход по графу.
-    const auto affected = [&](S stage, std::initializer_list<S> inputs, bool settingsChanged = false) {
-        if (!settingsChanged && !std::any_of(inputs.begin(), inputs.end(), [&](S s) { return changed(s); })) {
-            return false;
-        }
-        changes.push_back(stage);
-        return true;
-    };
-
-    if (affected(S::Terrain, {}, newMap || spec.terrain != old.terrain)) {
+    if (terrainChanged) {
+        world.size = {spec.width, spec.height};
+        world.seed = request.seed;
         world.terrain = buildTerrain(world.size, world.seed, spec.terrain);
+        changes.push_back(GenerationStage::Terrain);
     }
-    if (affected(S::Water, {S::Terrain}, spec.waterFraction != old.waterFraction)) {
+    if (terrainChanged || spec.waterFraction != old.waterFraction) {
         world.water = WaterBodies(world.size, world.terrain.elevation, spec.waterFraction);
+        changes.push_back(GenerationStage::Water);
     }
-    const auto& climate = spec.climate;
-    if (affected(S::Temperature, {S::Terrain}, climate.temperature != old.climate.temperature)) {
-        world.atmosphere.temperature = buildTemperature(world.terrain, climate.temperature);
-    }
-    // При штиле осадки не зависят от границы воды.
-    const auto rainInput = climate.wind == 0 ? S::Terrain : S::Water;
-    if (affected(S::Precipitation, {rainInput},
-                 climate.wind != old.climate.wind || climate.biomeScale != old.climate.biomeScale)) {
-        world.atmosphere.precipitation = buildPrecipitation(world.size, world.seed, climate,
-                                                           world.terrain, world.water);
-    }
-    if (affected(S::Drainage, {S::Terrain, S::Water})) {
-        routeDrainage(world.size, world.terrain, world.water, world.hydro, drainageOrder_);
-    }
-    if (affected(S::Rivers, {S::Drainage, S::Precipitation})) {
-        accumulateFlow(world.terrain, world.atmosphere.precipitation, drainageOrder_, world.hydro);
-        recordEnvironment(world, context_);
-        afterRivers_ = world.log.events().size();
-    }
-    if (affected(S::Relief, {S::Terrain, S::Water})) {
-        measureRelief(world.size, world.terrain, world.water, world.land);
-    }
-    if (affected(S::Freshwater, {S::Rivers, S::Water, S::Terrain})) {
-        locateFreshwater(world.size, world.terrain, world.water, world.hydro, world.land);
-    }
-    if (affected(S::Moisture, {S::Temperature, S::Precipitation, S::Freshwater})) {
-        updateMoisture(world.water, world.atmosphere, world.land);
-    }
-    if (affected(S::Biomes, {S::Relief, S::Moisture, S::Temperature, S::Precipitation})) {
-        world.log.truncate(afterRivers_);
-        context_.land = world.log.append(LandAssessed{}, {context_.terrain, context_.water,
-                                                         context_.atmosphere, context_.hydrology});
-        buildBiomes(world, context_);
-    }
+    result.request = request;
 }
 
 } // namespace genesis

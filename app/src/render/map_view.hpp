@@ -5,22 +5,16 @@
 #include <cstdint>
 
 #include "render/camera.hpp"
-#include "render/decor_layer.hpp"
+#include "render/terrain_3d.hpp"
 #include "sdl_ptr.hpp"
 #include "ui/minimap.hpp"
 
 namespace genesis {
 
-    struct PixelImage;
-
     class MapView {
     public:
-        void rebuildDecor(SDL_Renderer* renderer, const VisualMap& map) {
-            decor_.rebuild(renderer, map);
-        }
-
-        // Камера измеряет мир в клетках, даже если изображение имеет больше пикселей.
-        bool setBackground(SDL_Renderer* renderer, const PixelImage& image, int32_t columns, int32_t rows);
+        bool setBackground(SDL_Renderer* renderer, PixelImage image);
+        bool prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display);
 
         // Событие в координатах окна, как его присылает SDL
         void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
@@ -32,13 +26,12 @@ namespace genesis {
         // карта вписывается в неё заново при каждом изменении
         void setViewport(const SDL_FRect& area);
 
-        bool hasDecor() const { return decor_.available(); }
-        void draw(SDL_Renderer* renderer, bool showDecor);
+        void draw(SDL_Renderer* renderer);
         void drawMinimap(const VisualMap& map);
 
         int32_t hoveredCell() const;
         int32_t selectedCell() const { return selectedCell_; }
-        void clearSelection() { selectedCell_ = -1; }
+        void clearSelection() { selectedCell_ = -1; dirty_ = true; }
 
     private:
         void fit();
@@ -52,7 +45,15 @@ namespace genesis {
         SDL_FRect viewport_{0.0f, 0.0f, 0.0f, 0.0f};
         bool autoFit_ = true;
         Camera camera_;
-        DecorLayer decor_;
+        PixelImage colors_;
+        OrbitCamera orbit_;
+        TerrainFrame frame_;
+        TexturePtr preview_;
+        bool threeD_ = false;
+        bool dirty_ = true;
+        bool wireframe_ = false;
+        bool leftDown_ = false;
+        SDL_FPoint press_{};
         SDL_FPoint mouse_{0.0f, 0.0f};  // в координатах рендерера
         bool mouseInWindow_ = false;
         int32_t selectedCell_ = -1;

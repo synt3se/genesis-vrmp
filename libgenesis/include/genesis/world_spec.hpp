@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "genesis/climate_settings.hpp"
 #include "genesis/terrain_settings.hpp"
 
 namespace genesis {
@@ -12,7 +11,6 @@ struct WorldSpec {
     int32_t height = 100;
     double waterFraction = 0.18;  // Верхний предел для общей площади моря и озёр.
     TerrainSettings terrain{};
-    ClimateSettings climate{};
 };
 
 // И библиотека, и ползунки используют одни границы и одинаковую точность.
@@ -39,9 +37,6 @@ inline constexpr Range<double> mountainLift{0.0, 1.4};
 inline constexpr Range<double> baseAmplitude{0.2, 1.2};
 inline constexpr Range<double> foothillHeight{0.0, 0.13};
 inline constexpr Range<double> valleyDepth{0.0, 1.2};
-inline constexpr Range<int32_t> biomeScale{50, 200};
-inline constexpr Range<float> temperature{-12.0f, 36.0f};
-inline constexpr Range<int32_t> wind{-1, 1};
 
 } // namespace limits
 } // namespace genesis

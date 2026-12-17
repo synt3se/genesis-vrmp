@@ -32,8 +32,7 @@ using GenerationResult = std::variant<InputError, GenerationOutcome>;
 [[nodiscard]] GenerationResult generateWorld(const GenerationRequest& request);
 
 enum class GenerationStage {
-    Terrain, Water, Temperature, Precipitation, Drainage, Rivers, Relief,
-    Freshwater, Moisture, Biomes
+    Terrain, Water
 };
 
 class Pipeline;
@@ -51,7 +50,7 @@ public:
     [[nodiscard]] std::optional<InputError> generate(const GenerationRequest& request);
     [[nodiscard]] std::optional<InputError> update(const GenerationRequest& request);
 
-    // Генерирует природные слои до биомов включительно, повторно используя готовые расчёты.
+    // Генерирует рельеф и водоёмы, повторно используя готовые расчёты.
     [[nodiscard]] std::optional<InputError> generateTerrain(const GenerationRequest& request = {});
 
     [[nodiscard]] const GenerationRequest& request() const;

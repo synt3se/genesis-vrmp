@@ -25,23 +25,17 @@ struct VisualMap {
     uint64_t seed = 0;
     std::optional<float> level;
     std::span<const float> elevation;
-    std::span<const RiverSegment> rivers;
 
     [[nodiscard]] const World* generatedWorld() const { return world_; }
-    [[nodiscard]] VisualMap withoutSnow() const;
     [[nodiscard]] bool hasElevation() const;
-    [[nodiscard]] bool hasBiomes() const;
-    [[nodiscard]] bool hasDepths() const;
-    [[nodiscard]] Biome biomeAt(int32_t cell) const;
     [[nodiscard]] bool isWater(int32_t cell) const;
     [[nodiscard]] bool isOcean(int32_t cell) const;
     [[nodiscard]] float waterDepthAt(int32_t cell) const;
 
 private:
     const World* world_ = nullptr;
-    std::span<const Biome> snapshotBiomes_;
+    std::span<const WaterKind> snapshotWater_;
     std::span<const float> snapshotDepths_;
-    bool showGround_ = false;
 };
 
 } // namespace genesis

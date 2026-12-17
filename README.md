@@ -1,6 +1,6 @@
 # Genesis
 
-Генератор строит рельеф, водоёмы, климат, реки и биомы по заданному seed.
+Генератор строит рельеф, моря и озёра по заданному seed.
 
 ## Building
 
@@ -37,12 +37,26 @@ meson test -C build
 
 Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
 
+Toggle **3D** at the top of the sidebar. Both views use the same height field.
+Changing the terrain or water controls updates the preview and preserves the camera.
+The **масштаб Z** slider adjusts vertical exaggeration and shading for display only.
+Use **Сетка** for a wireframe overlay. The **Высоты** layer reveals the ground under water,
+and **Водоёмы** distinguishes seas from lakes.
+
+| Input | Action |
+| --- | --- |
+| Left drag in 3D | Rotate and tilt |
+| Right drag | Pan |
+| Mouse wheel | Zoom around the pointer |
+| Left click | Inspect a cell |
+| Home | Reset the active camera |
+
 Run `build/genesis --map assets/demo/seed42.txt` to view the bundled snapshot.
-The viewer reads `GENESIS_VISUAL_MAP 2` files. Each cell stores elevation, biome and
-water depth. River segments follow the cells. Version 1 snapshots are incompatible.
+The viewer reads terrain and water from `GENESIS_VISUAL_MAP 2` files and ignores
+other surface details and river segments.
 
 ## Developing
 
-- `libgenesis/` contains the world model and the generation graph.
+- `libgenesis/` contains the world model and the terrain and water generation stages.
 - `app/` contains the SDL3 and Dear ImGui interface, map rendering, snapshot loader, and input handling.
 

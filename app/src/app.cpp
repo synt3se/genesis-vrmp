@@ -2,9 +2,7 @@
 
 #include <utility>
 
-#include "cartography/climate_map.hpp"
 #include "cartography/elevation_map.hpp"
-#include "render/load_terrain_atlas.hpp"
 #include "render/water_layer.hpp"
 #include "ui/sidebar.hpp"
 
@@ -38,9 +36,6 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
         SDL_Log("ImGui backend init failed");
         return false;
     }
-    if (const auto atlas = loadTerrainAtlas()) {
-        terrainPainter_ = TerrainPainter{*atlas};
-    }
     if (snapshotPath != nullptr) {
         Snapshot snapshot;
         if (!loadDemoMap(snapshotPath, snapshot)) {
@@ -50,8 +45,6 @@ bool App::init(uint64_t seed, const char* snapshotPath) {
         source_ = std::move(snapshot);
         return showMap(true);
     }
-    // У процедурной карты более крутые перепады. Сохраняем детали затенённых склонов.
-    display_.style = {.reliefExaggeration = 13.0f, .ambient = 0.48f};
     return regenerate({.seed = seed});
 }
 
@@ -89,7 +82,7 @@ void App::iterate() {
     SDL_Renderer* renderer = renderer_.get();
     SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
     SDL_RenderClear(renderer);
-    mapView_.draw(renderer, display_.layer == MapLayer::Terrain && display_.showDecor);
+    mapView_.draw(renderer);
     imgui_.render(renderer);
     SDL_RenderPresent(renderer);
 }
@@ -123,13 +116,10 @@ bool App::regenerate(const GenerationRequest& request, bool displayChanged) {
 bool App::showMap(bool displayChanged) {
     const auto* generator = std::get_if<WorldGenerator>(&source_);
     const auto map = viewOf(source_);
-    if ((!generator || displayChanged || backgroundChanged(display_.layer, *generator)) &&
+    if ((!generator || displayChanged || !generator->changes().empty()) &&
         !paintBackground(map)) {
         error_ = "Не удалось показать карту.";
         return false;
-    }
-    if (!generator || generator->changed(GenerationStage::Biomes)) {
-        mapView_.rebuildDecor(renderer_.get(), map);
     }
     error_.clear();
     return true;
@@ -137,42 +127,30 @@ bool App::showMap(bool displayChanged) {
 
 bool App::paintBackground(const VisualMap& map) {
     PixelImage image;
-    BiomeLegend legend;
     switch (display_.layer) {
     case MapLayer::Terrain:
-    case MapLayer::Ground: {
-        const auto surface = display_.layer == MapLayer::Ground ? map.withoutSnow() : map;
-        image = terrainPainter_.paint(surface, display_.style);
-        // Образцы биомов берём с грунта до нанесения речных линий.
-        legend.update(surface, image);
-        paintRivers(image, map, false);
-        break;
-    }
-    case MapLayer::Temperature:
-    case MapLayer::Moisture:
-    case MapLayer::Relief:
-        image = paintClimateMap(map, display_.layer);
+        image.width = map.width;
+        image.height = map.height;
+        image.pixels.reserve(map.elevation.size());
+        for (int32_t cell = 0; cell < map.width * map.height; ++cell) {
+            const auto c = terrainColor(map, cell, display_.style);
+            image.pixels.push_back({c.r, c.g, c.b, 255});
+        }
         break;
     case MapLayer::Elevation:
         image = paintElevation(map);
         break;
     case MapLayer::Water:
         image = paintWaterMap(map);
-        paintRivers(image, map, display_.flowArrows);
         break;
     }
 
-    if (!mapView_.setBackground(renderer_.get(), image, map.width, map.height)) {
-        return false;
-    }
-    if (display_.layer == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
-        biomeLegend_ = legend;
-    }
-    return true;
+    return mapView_.setBackground(renderer_.get(), std::move(image));
 }
 
 void App::drawControls() {
     const MapDisplay previousDisplay = display_;
+    const bool displayChanged = viewSection(display_);
     bool worldChanged = false;
     GenerationRequest request;
     if (const auto* shown = std::get_if<WorldGenerator>(&source_)) {
@@ -181,7 +159,6 @@ void App::drawControls() {
     } else {
         snapshotInfo(viewOf(source_));
     }
-    const bool displayChanged = viewSection(display_, viewOf(source_), mapView_.hasDecor());
     if (worldChanged) {
         if (!regenerate(request, displayChanged)) {
             display_ = previousDisplay;
@@ -214,15 +191,17 @@ void App::drawUi() {
     }
     // Ползунок мог заменить владельца карты. Ссылки нужны только до конца кадра.
     const auto map = viewOf(source_);
+    if (!mapView_.prepareView(renderer_.get(), map, display_)) {
+        display_.threeD = false;
+        error_ = "Не удалось показать 3D.";
+    }
     if (sidebarOpen) {
-        mapView_.drawMinimap(map);
+        if (!display_.threeD) { mapView_.drawMinimap(map); }
         inspectorSection(map, mapView_.selectedCell());
-        if (display_.layer == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
-            biomeLegend_.draw();
-        } else if (display_.layer == MapLayer::Elevation) {
+        if (display_.layer == MapLayer::Elevation) {
             elevationLegend(map.level);
         } else if (display_.layer == MapLayer::Water) {
-            waterLegend(map.rivers.size());
+            waterLegend();
         }
     }
     endSidebar();

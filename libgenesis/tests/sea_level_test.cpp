@@ -144,9 +144,6 @@ TEST_CASE("Глубина моря и озера измеряется от об�
         }
         ocean += kind == WaterKind::Ocean;
         lakes += kind == WaterKind::Lake;
-        const auto biome = kind == WaterKind::Ocean ? Biome::Ocean : Biome::Lake;
-        REQUIRE(world.groundAt(i) == biome);
-        REQUIRE(world.biomeAt(i) == biome);
         REQUIRE(world.waterDepthAt(i) == level - world.terrain.elevation[i]);
     }
     CHECK(ocean == 340);

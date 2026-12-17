@@ -36,22 +36,6 @@ bool terrainControls(TerrainSettings& t) {
     return changed;
 }
 
-bool climateControls(ClimateSettings& climate) {
-    ImGui::PushItemWidth(-ImGui::CalcTextSize("температура   ").x);
-    bool changed = slider("масштаб", climate.biomeScale, limits::biomeScale, "%d%%");
-    ImGui::SetItemTooltip("Масштаб зон осадков. Чем больше, тем крупнее леса и луга в среднем.");
-    changed |= slider("температура", climate.temperature, limits::temperature, "%.1f °C");
-    ImGui::SetItemTooltip("Температура на высоте 0.25. При подъёме на 0.1 холоднее на 3.2 °C.");
-    const char* winds[] = {"На запад", "Без ветра", "На восток"};
-    int wind = climate.wind - limits::wind.min;
-    if (ImGui::Combo("ветер", &wind, winds, 3)) {
-        climate.wind = wind + limits::wind.min;
-        changed = true;
-    }
-    ImGui::PopItemWidth();
-    return changed;
-}
-
 } // namespace
 
 bool generationSection(GenerationRequest& request) {
@@ -66,12 +50,8 @@ bool generationSection(GenerationRequest& request) {
     changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
     ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
                           100.0 * spec.waterFraction);
-    if (ImGui::TreeNode("Рельеф")) {
+    if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= terrainControls(spec.terrain);
-        ImGui::TreePop();
-    }
-    if (ImGui::TreeNodeEx("Климат и биомы", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= climateControls(spec.climate);
         ImGui::TreePop();
     }
     if (ImGui::SmallButton("Сбросить настройки")) {
