@@ -43,6 +43,18 @@ TerrainSample SplineCursor::sample(const TerrainSplines& splines, SplineAxis axi
     };
 }
 
+bool SplineCursor::canDragHeight(SplineAxis axis) const {
+    // У дна и берега нет отдельных высот для разных E и P&V.
+    return axis == SplineAxis::Continentalness || c > TerrainSplines::coastIndex;
+}
+
+void SplineCursor::dragPoint(TerrainSplines& splines, SplineAxis axis, float x, float h) {
+    setCoordinate(splines, axis, x);
+    if (canDragHeight(axis)) {
+        setHeight(splines, h);
+    }
+}
+
 void SplineCursor::setCoordinate(TerrainSplines& splines, SplineAxis axis, float x) {
     auto values = knots(splines, axis);
     const auto i = index(axis);

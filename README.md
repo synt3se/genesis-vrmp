@@ -66,14 +66,17 @@ so their layer menu shows only terrain, heights, and water.
 
 On a generated map, click **Рельеф → Сплайны рельефа...** to open a separate window.
 The three graphs meet at the selected point in the height table. Select a point on
-any curve or use the arrows to see the other two curves at that coordinate.
+any curve or use the arrows to see the other two curves at that coordinate. The colored
+label on each horizontal axis shows its selected input. The vertical axis shows height H.
+Selecting a different E displays a different height profile at the same C coordinates.
 
 - Drag vertically to change the height. Hold Shift to keep the horizontal coordinate fixed.
 - Drag horizontally to move that knot across all profiles on its axis. The endpoints stay at −1 and +1.
 - Enter exact coordinates or a height in the fields above the graphs. Press Enter to apply.
 - Click **Берег** to select the coastline. Moving it left reduces water coverage.
   The dashed line marks the water surface. The ocean floor and shore each use a single
-  height per continentalness knot across all erosion and P&V values.
+  height per continentalness knot across all erosion and P&V values. To change one of
+  these heights, use the C graph or the **Высота H** field.
 
 The map updates live. Use Ctrl+Z and Ctrl+Y to undo and redo, or **Сбросить** to restore
 the default curves. Edits survive seed changes and closing the editor for the current

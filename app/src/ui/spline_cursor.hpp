@@ -19,6 +19,8 @@ struct SplineCursor {
     [[nodiscard]] float height(const TerrainSplines& splines) const;
     [[nodiscard]] std::pair<float, float> heightRange(const TerrainSplines& splines) const;
     [[nodiscard]] TerrainSample sample(const TerrainSplines& splines, SplineAxis axis, float x) const;
+    [[nodiscard]] bool canDragHeight(SplineAxis axis) const;
+    void dragPoint(TerrainSplines& splines, SplineAxis axis, float x, float h);
     void setCoordinate(TerrainSplines& splines, SplineAxis axis, float x);
     void setHeight(TerrainSplines& splines, float h) const;
 };

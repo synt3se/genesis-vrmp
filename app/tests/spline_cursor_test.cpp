@@ -6,6 +6,40 @@
 
 namespace genesis {
 
+TEST_CASE("Выбор эрозии меняет высоту на графике C при той же континентальности") {
+    const TerrainSplines splines;
+    SplineCursor cursor{6, 1, 3};
+    const auto c = splines.continentalness[cursor.c];
+    const auto first = cursor.sample(splines, SplineAxis::Continentalness, c);
+    cursor.index(SplineAxis::Erosion) = 3;
+    const auto second = cursor.sample(splines, SplineAxis::Continentalness, c);
+    CHECK(first.continentalness == second.continentalness);
+    CHECK(first.peaksValleys == second.peaksValleys);
+    CHECK(first.erosion < second.erosion);
+    CHECK(terrainHeight(first, splines) > terrainHeight(second, splines));
+}
+
+TEST_CASE("Перетаскивание E и P&V не меняет дно и берег") {
+    const TerrainSplines initial;
+    for (auto axis : {SplineAxis::Erosion, SplineAxis::PeaksValleys}) {
+        for (std::size_t c = 0; c <= initial.coastIndex; ++c) {
+            SplineCursor cursor{c, 1, 1};
+            auto splines = initial;
+            const auto x = splineKnots(initial, axis)[1];
+            cursor.dragPoint(splines, axis, x, .1f);
+            CHECK(splines == initial);
+            cursor.dragPoint(splines, axis, x + .1f, .1f);
+            CHECK(splineKnots(splines, axis)[1] > x);
+            CHECK(splines.continentalness == initial.continentalness);
+            CHECK(splines.heights == initial.heights);
+        }
+    }
+    auto splines = initial;
+    SplineCursor coast{initial.coastIndex, 1, 1};
+    coast.dragPoint(splines, SplineAxis::Continentalness, initial.coastContinentalness(), .25f);
+    CHECK(splines.coastHeight() == .25f);
+}
+
 TEST_CASE("Три сечения рельефа проходят через выбранный узел") {
     TerrainSplines splines;
     SplineCursor cursor;
