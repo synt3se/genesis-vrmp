@@ -13,6 +13,7 @@ class SplineWindow {
 public:
     bool init(SDL_Window* mainWindow);
     SDL_Window* window() const { return window_.get(); }
+    Redraw& redraw() { return imgui_.redraw(); }
     void raise();
 
     // true, если пользователь закрыл окно.

@@ -89,22 +89,33 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
     return SDL_APP_CONTINUE;
 }
 
-void App::iterate() {
-    if (splineWindow_) {
+bool App::iterate() {
+    const auto now = SDL_GetTicks();
+    const bool drawEditor = splineWindow_ && splineWindow_->redraw().due(now);
+    bool drawMap = imgui_.redraw().due(now);
+    if (drawEditor) {
         auto request = std::get<WorldGenerator>(source_).request();
         if (splineWindow_->draw(splineEditor_, request.spec.terrain.splines)) {
-            regenerate(request);
+            if (!regenerate(request)) { splineWindow_->redraw().request(); }
+            drawMap = true;
         }
+        imgui_.makeCurrent();
     }
-    imgui_.beginFrame();
-    drawUi();
 
-    SDL_Renderer* renderer = renderer_.get();
-    SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
-    SDL_RenderClear(renderer);
-    mapView_.draw(renderer);
-    imgui_.render(renderer);
-    SDL_RenderPresent(renderer);
+    if (drawMap) {
+        imgui_.beginFrame();
+        drawUi();
+        SDL_Renderer* renderer = renderer_.get();
+        SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
+        SDL_RenderClear(renderer);
+        mapView_.draw(renderer);
+        imgui_.render(renderer);
+        SDL_RenderPresent(renderer);
+    } else if (!drawEditor) {
+        // На платформах без поддержки SDL_HINT_MAIN_CALLBACK_RATE вызовы продолжаются и в покое.
+        SDL_Delay(8);
+    }
+    return imgui_.redraw().pending() || (splineWindow_ && splineWindow_->redraw().pending());
 }
 
 VisualMap App::viewOf(const MapSource& source) {
@@ -191,13 +202,16 @@ void App::drawControls() {
     GenerationRequest request;
     if (shown) {
         request = shown->request();
-        worldChanged = generationSection(request, openSplines);
+        worldChanged = generationSection(request, openSplines, imgui_.redraw());
     } else {
         snapshotInfo(viewOf(source_));
     }
     if (worldChanged) {
+        const bool resetSplines = splineWindow_ && shown->request().spec.terrain.splines != request.spec.terrain.splines;
         if (!regenerate(request, displayChanged)) {
             display_ = previousDisplay;
+        } else if (resetSplines) {
+            splineWindow_->redraw().request();
         }
     } else if (displayChanged) {
         if (paintBackground(viewOf(source_))) {

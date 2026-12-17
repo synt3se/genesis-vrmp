@@ -4,6 +4,7 @@ app_tested_sources = files('src/visual_map.cpp', 'src/snapshot.cpp', 'src/ui/spl
                            'src/cartography/elevation_map.cpp',
                            'src/cartography/terrain_color.cpp')
 app_test_sources = files('tests/main.cpp', 'tests/visual_map_test.cpp', 'tests/spline_cursor_test.cpp',
+                         'tests/redraw_test.cpp',
                          'tests/render/terrain_3d_test.cpp',
                          'tests/cartography/elevation_map_test.cpp', 'tests/render/water_layer_test.cpp')
 app_test_deps = [genesis_dep]

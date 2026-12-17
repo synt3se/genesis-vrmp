@@ -22,7 +22,8 @@ class App {
 public:
     bool init(uint64_t seed, const char* snapshotPath = nullptr);
     SDL_AppResult handleEvent(const SDL_Event& event);
-    void iterate();
+    // true, пока одному из окон нужны кадры без новых событий.
+    bool iterate();
 
 private:
     using MapSource = std::variant<WorldGenerator, Snapshot>;

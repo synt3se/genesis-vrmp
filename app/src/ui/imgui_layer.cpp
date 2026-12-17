@@ -84,6 +84,8 @@ bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
     auto* previous = ImGui::GetCurrentContext();
     ImGui::SetCurrentContext(context);
     ImGui::GetIO().IniFilename = nullptr;
+    // В ожидании событий курсор остаётся видимым без перерисовки всего окна.
+    ImGui::GetIO().ConfigInputTextCursorBlink = false;
     ImGui::StyleColorsDark();
     const float scale = SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(window));
     ImGuiStyle& style = ImGui::GetStyle();
@@ -103,6 +105,11 @@ bool ImGuiLayer::init(SDL_Window* window, SDL_Renderer* renderer) {
 
 bool ImGuiLayer::handleEvent(const SDL_Event& event) {
     makeCurrent();
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        redraw_.pointerMoved(SDL_GetTicks());
+    } else {
+        redraw_.request();
+    }
     ImGui_ImplSDL3_ProcessEvent(&event);
     const ImGuiIO& io = ImGui::GetIO();
     return (isMouseEvent(event.type) && io.WantCaptureMouse) ||
@@ -124,6 +131,7 @@ void ImGuiLayer::render(SDL_Renderer* renderer) {
     SDL_SetRenderScale(renderer, scale.x, scale.y);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    redraw_.presented(SDL_GetTicks());
 }
 
 } // namespace genesis

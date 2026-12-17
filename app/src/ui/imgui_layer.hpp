@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "ui/redraw.hpp"
+
 struct ImGuiContext;
 
 namespace genesis {
@@ -22,9 +24,11 @@ public:
 
     void beginFrame();
     void render(SDL_Renderer* renderer);
+    Redraw& redraw() { return redraw_; }
 
 private:
     ImGuiContext* context_ = nullptr;
+    Redraw redraw_;
 };
 
 } // namespace genesis

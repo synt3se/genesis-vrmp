@@ -3,6 +3,7 @@
 #include "imgui.h"
 
 #include "genesis/generation.hpp"
+#include "ui/redraw.hpp"
 
 namespace genesis {
 namespace {
@@ -34,13 +35,17 @@ bool terrainControls(TerrainSettings& t) {
 
 } // namespace
 
-bool generationSection(GenerationRequest& request, bool& openSplines) {
+bool generationSection(GenerationRequest& request, bool& openSplines, Redraw& redraw) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
         return false;
     }
     auto& spec = request.spec;
     const uint64_t seedStep = 1;
     bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
+    // Только кнопки +/- у seed поддерживают автоповтор при удержании.
+    if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::GetIO().WantTextInput) {
+        redraw.request();
+    }
     changed |= slider("ширина", spec.width, limits::side);
     changed |= slider("высота", spec.height, limits::side);
     const GridSize size{spec.width, spec.height};
