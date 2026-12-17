@@ -2,6 +2,7 @@
 
 #include "imgui.h"
 
+#include "genesis/sea_level.hpp"
 #include "map_display.hpp"
 #include "visual_map.hpp"
 
@@ -12,6 +13,27 @@ namespace {
 constexpr float kSidebarWidthInFonts = 20.0f;
 constexpr float kSidebarMinWidthInFonts = 14.0f;
 constexpr float kSidebarMaxWidthShare = 0.4f;
+
+void grayscaleLegend(const char* low, const char* high, std::optional<float> mark = {}) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (width <= 0.0f) {
+        return;
+    }
+    ImGui::Dummy(ImVec2(width, ImGui::GetTextLineHeight()));
+    const ImVec2 left = ImGui::GetItemRectMin();
+    const ImVec2 right = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilledMultiColor(left, right, IM_COL32_BLACK, IM_COL32_WHITE,
+                                  IM_COL32_WHITE, IM_COL32_BLACK);
+    if (mark) {
+        const float x = left.x + (right.x - left.x) * mark.value();
+        draw->AddLine(ImVec2(x, left.y), ImVec2(x, right.y), IM_COL32(255, 195, 70, 255), 2.0f);
+    }
+    ImGui::TextUnformatted(low);
+    ImGui::SameLine();
+    ImGui::SetCursorScreenPos(ImVec2(right.x - ImGui::CalcTextSize(high).x, ImGui::GetCursorScreenPos().y));
+    ImGui::TextUnformatted(high);
+}
 
 } // namespace
 
@@ -36,17 +58,30 @@ void endSidebar() {
     ImGui::End();
 }
 
-bool viewSection(MapDisplay& display) {
+bool viewSection(MapDisplay& display, bool generated) {
     ImGui::Checkbox("3D", &display.threeD);
     if (display.threeD) {
         ImGui::SameLine();
         ImGui::Checkbox("Сетка", &display.wireframe);
     }
     int layer = static_cast<int>(display.layer);
-    const char* layers[] = {"Рельеф и вода", "Высоты", "Водоёмы"};
+    const char* layers[] = {
+        "Рельеф и вода", "Высоты", "Водоёмы",
+        "Континентальность (C)", "Эрозия (E)", "Пики и долины (P&V)"
+    };
+    // В снимке v2 нет полей шума.
+    const int count = generated ? IM_ARRAYSIZE(layers) : static_cast<int>(MapLayer::Continentalness);
     ImGui::SetNextItemWidth(-1);
-    bool changed = ImGui::Combo("##layer", &layer, layers, 3);
+    bool changed = ImGui::Combo("##layer", &layer, layers, count);
     display.layer = static_cast<MapLayer>(layer);
+    if (display.layer == MapLayer::Continentalness) {
+        grayscaleLegend("-1  океан", "материк  +1", (kCoastContinentalness + 1.0f) * 0.5f);
+        ImGui::Text("Берег при C = %.2f", kCoastContinentalness);
+    } else if (display.layer == MapLayer::Erosion) {
+        grayscaleLegend("-1  слабая", "сильная  +1");
+    } else if (display.layer == MapLayer::PeaksValleys) {
+        grayscaleLegend("-1  долина", "пик  +1");
+    }
     if (display.threeD || display.layer == MapLayer::Terrain) {
         ImGui::PushItemWidth(-ImGui::CalcTextSize("масштаб Z   ").x);
         changed |= ImGui::SliderFloat("масштаб Z", &display.style.reliefExaggeration,
@@ -89,24 +124,7 @@ void elevationLegend(std::optional<float> level) {
         return;
     }
 
-    const float width = ImGui::GetContentRegionAvail().x;
-    if (width <= 0.0f) {
-        return;
-    }
-    ImGui::Dummy(ImVec2(width, ImGui::GetTextLineHeight()));
-    const ImVec2 left = ImGui::GetItemRectMin();
-    const ImVec2 right = ImGui::GetItemRectMax();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilledMultiColor(left, right, IM_COL32_BLACK, IM_COL32_WHITE,
-                                  IM_COL32_WHITE, IM_COL32_BLACK);
-    if (level) {
-        const float seaX = left.x + (right.x - left.x) * level.value();
-        draw->AddLine(ImVec2(seaX, left.y), ImVec2(seaX, right.y), IM_COL32(255, 195, 70, 255), 2.0f);
-    }
-    ImGui::TextUnformatted("0");
-    ImGui::SameLine();
-    ImGui::SetCursorScreenPos(ImVec2(right.x - ImGui::CalcTextSize("1").x, ImGui::GetCursorScreenPos().y));
-    ImGui::TextUnformatted("1");
+    grayscaleLegend("0", "1", level);
     if (level) {
         ImGui::Text("Уровень моря %.3f", *level);
     } else {

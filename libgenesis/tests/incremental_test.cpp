@@ -22,7 +22,7 @@ void checkFresh(const WorldGenerator& generator) {
     REQUIRE(world.size.height == expected.size.height);
     CHECK(world.seed == expected.seed);
     CHECK(world.terrain.elevation == expected.terrain.elevation);
-    CHECK(world.terrain.uplift == expected.terrain.uplift);
+    CHECK(world.terrain.samples == expected.terrain.samples);
     CHECK(world.water.level() == expected.water.level());
     for (int32_t cell = 0; cell < world.size.area(); ++cell) {
         REQUIRE(world.water.at(cell) == expected.water.at(cell));
@@ -31,38 +31,38 @@ void checkFresh(const WorldGenerator& generator) {
 
 } // namespace
 
-TEST_CASE("Смена доли воды пересчитывает только водоёмы") {
+TEST_CASE("Смена параметра шума обновляет рельеф и водоёмы, повторный запрос сохраняет расчёты") {
     WorldGenerator generator;
     GenerationRequest request{.seed = 42};
     REQUIRE_FALSE(generator.generateTerrain(request));
     checkChanges(generator, {S::Terrain, S::Water});
+
+    auto& terrain = request.spec.terrain;
+    SUBCASE("Континентальность") { terrain.continentalnessScale = limits::continentalnessScale.min; }
+    SUBCASE("Эрозия") { terrain.erosionScale = limits::erosionScale.max; }
+    SUBCASE("Пики и долины") { terrain.peaksValleysScale = limits::peaksValleysScale.min; }
+    SUBCASE("Смещение эрозии") { terrain.erosionBias = limits::erosionBias.max; }
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Terrain, S::Water});
+    checkFresh(generator);
+
     const auto* heights = generator.world().terrain.elevation.data();
-    for (double limit : {1.0, 0.0, 0.23}) {
-        request.spec.waterFraction = limit;
-        REQUIRE_FALSE(generator.update(request));
-        checkChanges(generator, {S::Water});
-        CHECK(generator.world().terrain.elevation.data() == heights);
-        checkFresh(generator);
-        REQUIRE_FALSE(generator.generateTerrain(request));
-        CHECK(generator.changes().empty());
-    }
+    REQUIRE_FALSE(generator.generateTerrain(request));
+    CHECK(generator.changes().empty());
+    CHECK(generator.world().terrain.elevation.data() == heights);
 }
 
 TEST_CASE("Смена размеров, несколько правок сразу и неверный запрос не оставляют устаревшие данные") {
     WorldGenerator generator;
     GenerationRequest request{.seed = 2};
     REQUIRE_FALSE(generator.update(request));
-    request.spec.terrain.erosion = 0.3;
-    request.spec.waterFraction = 0.4;
+    request.spec.terrain.erosionBias = .3f;
+    request.spec.terrain.continentalnessScale = 4096;
     REQUIRE_FALSE(generator.update(request));
     checkFresh(generator);
 
     request.spec.width = 64;
     request.spec.height = 37;
-    REQUIRE_FALSE(generator.update(request));
-    CHECK(generator.changed(S::Terrain));
-    checkFresh(generator);
-    request.spec.terrain.normalize = true;
     REQUIRE_FALSE(generator.update(request));
     CHECK(generator.changed(S::Terrain));
     checkFresh(generator);

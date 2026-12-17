@@ -11,14 +11,21 @@ namespace {
 
 void cellDetails(const VisualMap& map, int32_t cell) {
     const World* world = map.generatedWorld();
-    ImGui::Text("клетка (%d, %d)", cellX(cell, map.width), cellY(cell, map.width));
-    ImGui::Text("высота %.3f", map.elevation[cell]);
+    const int32_t x = cellX(cell, map.width);
+    const int32_t y = cellY(cell, map.width);
+    ImGui::Text("Клетка (%d, %d)", x, y);
+    if (world) {
+        ImGui::Text("Центр (%d, %d) м", cellCenterMeters(x), cellCenterMeters(y));
+    }
+    ImGui::Text("Высота %.3f", map.elevation[cell]);
     if (map.isWater(cell)) {
         ImGui::Text("%s · глубина %.3f", map.isOcean(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
-        return;
     }
     if (!world) { return; }
-    ImGui::Text("Подъём хребта %.3f", world->terrain.uplift[cell]);
+    const auto& sample = world->terrain.samples[cell];
+    ImGui::Text("Континентальность %+.3f", sample.continentalness);
+    ImGui::Text("Эрозия %+.3f", sample.erosion);
+    ImGui::Text("Пики и долины %+.3f", sample.peaksValleys);
 }
 
 } // namespace

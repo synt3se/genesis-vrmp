@@ -13,7 +13,6 @@ struct Snapshot {
     int32_t width = 0;
     int32_t height = 0;
     uint64_t seed = 0;
-    double waterFraction = 0.0;
     float seaLevel = 0.0f;
     std::vector<float> elevation;
     std::vector<WaterKind> water;

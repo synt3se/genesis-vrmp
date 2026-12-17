@@ -22,9 +22,7 @@ void Pipeline::evaluate(const GenerationRequest& request, bool restart) {
         world.seed = request.seed;
         world.terrain = buildTerrain(world.size, world.seed, spec.terrain);
         changes.push_back(GenerationStage::Terrain);
-    }
-    if (terrainChanged || spec.waterFraction != old.waterFraction) {
-        world.water = WaterBodies(world.size, world.terrain.elevation, spec.waterFraction);
+        world.water = WaterBodies(world.size, world.terrain.elevation);
         changes.push_back(GenerationStage::Water);
     }
     result.request = request;

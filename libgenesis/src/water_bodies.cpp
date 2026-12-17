@@ -8,15 +8,12 @@
 
 namespace genesis {
 
-WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, double waterFraction)
-    : size_(size), level_(findSeaLevel(elevation, waterFraction)),
+WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation)
+    : size_(size), level_(kCoastHeight),
       cells_(elevation.size(), WaterKind::Dry) {
     const int32_t w = size.width;
     const int32_t h = size.height;
     assert(w > 0 && h > 0 && static_cast<uint64_t>(w) * h == elevation.size());
-    if (!level_) {
-        return;
-    }
 
     // У свободного рельефа выход в море возможен на любой стороне карты.
     std::queue<int32_t> coast;

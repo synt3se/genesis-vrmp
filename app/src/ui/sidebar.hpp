@@ -19,7 +19,7 @@ void endSidebar();
 
 // true требует пересчета мира или фонового изображения соответственно.
 bool generationSection(GenerationRequest& request);
-bool viewSection(MapDisplay& display);
+bool viewSection(MapDisplay& display, bool generated);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);
 void waterLegend();

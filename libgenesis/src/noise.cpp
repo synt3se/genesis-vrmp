@@ -1,22 +1,22 @@
 #include "noise.hpp"
 
+#include <algorithm>
+
 #include "FastNoiseLite.h"
 
 namespace genesis {
 namespace {
 
-// Номер поля не зависит от порядка вычисления.
-enum class Field : uint32_t {
-    Lowlands = 0, Erosion = 1000, Ridges = 2000, Detail = 3000, Hills = 5000
-};
+enum class Field : uint32_t { Continentalness = 0, Erosion = 1000, PeaksValleys = 2000 };
 
-FastNoiseLite noise(uint64_t seed, Field field, float frequency, int32_t octaves, float gain) {
+FastNoiseLite noise(uint64_t seed, Field field, float scaleMeters, int octaves, float gain) {
     const auto base = static_cast<uint32_t>(seed ^ (seed >> 32));
     FastNoiseLite result(static_cast<int32_t>(base + static_cast<uint32_t>(field)));
     result.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
     result.SetFractalType(FastNoiseLite::FractalType_FBm);
-    result.SetFrequency(frequency);
+    result.SetFrequency(1.f / scaleMeters);
     result.SetFractalOctaves(octaves);
+    result.SetFractalLacunarity(2.f);
     result.SetFractalGain(gain);
     return result;
 }
@@ -24,22 +24,18 @@ FastNoiseLite noise(uint64_t seed, Field field, float frequency, int32_t octaves
 } // namespace
 
 std::vector<TerrainSample> terrainNoise(GridSize size, uint64_t seed, const TerrainSettings& settings) {
-    const auto lowlands = noise(seed, Field::Lowlands, settings.lowlandFrequency, 3, .30f);
-    const auto erosion = noise(seed, Field::Erosion, settings.erosionFrequency, 2, .28f);
-    const auto ridges = noise(seed, Field::Ridges, settings.ridgeFrequency, 3, .33f);
-    const auto detail = noise(seed, Field::Detail, .077f, 3, .38f);
-    const auto hills = noise(seed, Field::Hills, .048f, 2, .34f);
+    const auto continents = noise(seed, Field::Continentalness, settings.continentalnessScale, 3, .32f);
+    const auto erosion = noise(seed, Field::Erosion, settings.erosionScale, 3, .38f);
+    const auto peaks = noise(seed, Field::PeaksValleys, settings.peaksValleysScale, 4, .45f);
 
     std::vector<TerrainSample> samples(size.area());
     for (int32_t i = 0; i < size.area(); ++i) {
-        const float x = static_cast<float>(cellX(i, size.width));
-        const float y = static_cast<float>(cellY(i, size.width));
+        const float x = static_cast<float>(cellCenterMeters(cellX(i, size.width)));
+        const float y = static_cast<float>(cellCenterMeters(cellY(i, size.width)));
         samples[i] = {
-            .lowlands = lowlands.GetNoise(x, y),
-            .erosion = erosion.GetNoise(x, y),
-            .ridges = ridges.GetNoise(x, y),
-            .detail = detail.GetNoise(x, y),
-            .hills = hills.GetNoise(x, y),
+            .continentalness = std::clamp(continents.GetNoise(x, y), -1.f, 1.f),
+            .erosion = std::clamp(erosion.GetNoise(x, y) + settings.erosionBias, -1.f, 1.f),
+            .peaksValleys = std::clamp(peaks.GetNoise(x, y), -1.f, 1.f),
         };
     }
     return samples;

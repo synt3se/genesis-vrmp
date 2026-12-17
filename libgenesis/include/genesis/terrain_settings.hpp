@@ -3,16 +3,11 @@
 namespace genesis {
 
 struct TerrainSettings {
-    // Масштабы низин и гребней независимы: мелкие озёра не требуют мелких гор.
-    float lowlandFrequency = 0.047f;
-    float ridgeFrequency = 0.020f;
-    float erosionFrequency = 0.019f;
-    double erosion = 0.0;
-    double mountainLift = 1.0;
-    double baseAmplitude = 0.44;
-    double foothillHeight = 0.030;
-    double valleyDepth = 0.58;
-    bool normalize = false;
+    // Масштаб первой октавы каждого шума в метрах.
+    float continentalnessScale = 1536.f;
+    float erosionScale = 1152.f;
+    float peaksValleysScale = 512.f;
+    float erosionBias = 0.f;
 
     bool operator==(const TerrainSettings&) const = default;
 };

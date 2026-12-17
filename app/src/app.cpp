@@ -143,6 +143,11 @@ bool App::paintBackground(const VisualMap& map) {
     case MapLayer::Water:
         image = paintWaterMap(map);
         break;
+    case MapLayer::Continentalness:
+    case MapLayer::Erosion:
+    case MapLayer::PeaksValleys:
+        image = paintNoiseMap(map, display_.layer);
+        break;
     }
 
     return mapView_.setBackground(renderer_.get(), std::move(image));
@@ -150,10 +155,11 @@ bool App::paintBackground(const VisualMap& map) {
 
 void App::drawControls() {
     const MapDisplay previousDisplay = display_;
-    const bool displayChanged = viewSection(display_);
+    const auto* shown = std::get_if<WorldGenerator>(&source_);
+    const bool displayChanged = viewSection(display_, shown != nullptr);
     bool worldChanged = false;
     GenerationRequest request;
-    if (const auto* shown = std::get_if<WorldGenerator>(&source_)) {
+    if (shown) {
         request = shown->request();
         worldChanged = generationSection(request);
     } else {

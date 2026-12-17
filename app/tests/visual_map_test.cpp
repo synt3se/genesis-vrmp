@@ -4,19 +4,20 @@
 #include "doctest.h"
 
 #include "genesis/generation.hpp"
+#include "genesis/sea_level.hpp"
 #include "render/water_layer.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
 
-TEST_CASE("На сухой карте в легенде нет отметки уровня воды") {
-    GenerationRequest request;
-    request.spec.waterFraction = 0.0;
-    const auto result = generateWorld(request);
-    REQUIRE(std::holds_alternative<GenerationOutcome>(result));
-    const VisualMap map{std::get<GenerationOutcome>(result).world};
-    CHECK_FALSE(map.level.has_value());
-    CHECK_FALSE(map.isWater(0));
+TEST_CASE("Отметка берега в легенде остаётся общей при смене карты") {
+    WorldGenerator generator;
+    for (uint64_t seed : {2, 42, 77}) {
+        REQUIRE_FALSE(generator.generateTerrain({.seed = seed}));
+        const VisualMap map{generator};
+        REQUIRE(map.level.has_value());
+        CHECK(*map.level == kCoastHeight);
+    }
 }
 
 TEST_CASE("Слой воды одинаков для сгенерированного мира и снимка его поверхности") {
@@ -52,11 +53,19 @@ TEST_CASE("Снимок v2 передаёт глубину озера и рас�
     const VisualMap map{snapshot};
     CHECK(map.generatedWorld() == nullptr);
     CHECK(map.seed == 77);
+    REQUIRE(map.level.has_value());
+    CHECK(*map.level == doctest::Approx(0.1));
     CHECK(map.elevation.data() == snapshot.elevation.data());
     CHECK(map.isWater(0));
     CHECK_FALSE(map.isOcean(0));
     CHECK(map.waterDepthAt(0) == doctest::Approx(0.2));
     CHECK_FALSE(map.isWater(2));
+}
+
+TEST_CASE("Устаревшая доля воды из снимка v2 проверяется при чтении") {
+    Snapshot snapshot;
+    std::istringstream input{"GENESIS_VISUAL_MAP 2 world 1 1 77 1.5 0.1 cells 1 0.6 3 0 rivers 0 end"};
+    CHECK_FALSE(readSnapshot(input, snapshot));
 }
 
 TEST_CASE("Обрыв снимка не заменяет открытую карту") {

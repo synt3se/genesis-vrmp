@@ -45,7 +45,12 @@ TEST_CASE("Водоёмы дают ровную поверхность, слой
     snapshot.depths[4] = .375f;
     CHECK(renderTerrain3D(map, colors, display, {}, 200, 200).cells == flat.cells);
     display.layer = MapLayer::Elevation;
-    CHECK(renderTerrain3D(map, colors, display, {}, 200, 200).cells != flat.cells);
+    const auto bottom = renderTerrain3D(map, colors, display, {}, 200, 200);
+    CHECK(bottom.cells != flat.cells);
+    for (const auto layer : {MapLayer::Continentalness, MapLayer::Erosion, MapLayer::PeaksValleys}) {
+        display.layer = layer;
+        CHECK(renderTerrain3D(map, colors, display, {}, 200, 200).cells == bottom.cells);
+    }
 }
 
 TEST_CASE("Поворот, масштаб и сетка меняют только изображение") {

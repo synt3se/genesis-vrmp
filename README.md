@@ -37,8 +37,14 @@ meson test -C build
 
 Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
 
-Toggle **3D** at the top of the sidebar. Both views use the same height field.
-Changing the terrain or water controls updates the preview and preserves the camera.
+Each cell covers 16 × 16 m. Under **Рельеф**, adjust the scale of each noise field in meters.
+The continentalness spline places the coast at C = −0.18 and height 0.30.
+Increase **сдвиг эрозии** to lower the peaks while keeping the shoreline fixed.
+
+Toggle **3D** at the top of the sidebar. Both views share the same height field and
+let you inspect continentalness, erosion, and peaks and valleys (P&V) as separate layers.
+Click a cell to see its center in meters and all three noise values.
+Changing the terrain controls updates the preview and preserves the camera.
 The **масштаб Z** slider adjusts vertical exaggeration and shading for display only.
 Use **Сетка** for a wireframe overlay. The **Высоты** layer reveals the ground under water,
 and **Водоёмы** distinguishes seas from lakes.
@@ -53,7 +59,8 @@ and **Водоёмы** distinguishes seas from lakes.
 
 Run `build/genesis --map assets/demo/seed42.txt` to view the bundled snapshot.
 The viewer reads terrain and water from `GENESIS_VISUAL_MAP 2` files and ignores
-other surface details and river segments.
+other surface details and river segments. These files lack the three noise fields,
+so their layer menu shows only terrain, heights, and water.
 
 ## Developing
 

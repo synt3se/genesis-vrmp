@@ -9,11 +9,21 @@
 
 namespace genesis {
 
-inline constexpr std::string_view GEN_VERSION = "v2";
+inline constexpr std::string_view GEN_VERSION = "v3";
+
+struct TerrainSample {
+    float continentalness = 0.f;
+    float erosion = 0.f;  // С учётом смещения, как на входе сплайна.
+    float peaksValleys = 0.f;
+
+    bool operator==(const TerrainSample&) const = default;
+};
+
+[[nodiscard]] float terrainHeight(TerrainSample sample);
 
 struct Terrain {
     std::vector<float> elevation;
-    std::vector<float> uplift;
+    std::vector<TerrainSample> samples;
 };
 
 struct World {

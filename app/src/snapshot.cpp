@@ -48,8 +48,10 @@ bool readSnapshot(std::istream& in, Snapshot& target) {
         return false;
     }
     in >> std::ws;
-    if (in.peek() == '-' || !(in >> map.seed >> map.waterFraction >> map.seaLevel) ||
-        !unitRange(map.waterFraction) || !unitRange(map.seaLevel)) {
+    // В заголовке v2 после seed записана прежняя доля воды. Для просмотра нужны только готовые отметки.
+    double legacyFraction = 0.0;
+    if (in.peek() == '-' || !(in >> map.seed >> legacyFraction >> map.seaLevel) ||
+        !unitRange(legacyFraction) || !unitRange(map.seaLevel)) {
         return false;
     }
     const int32_t cells = map.width * map.height;

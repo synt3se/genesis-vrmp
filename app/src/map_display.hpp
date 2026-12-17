@@ -4,7 +4,7 @@
 
 namespace genesis {
 
-enum class MapLayer { Terrain, Elevation, Water };
+enum class MapLayer { Terrain, Elevation, Water, Continentalness, Erosion, PeaksValleys };
 
 struct MapDisplay {
     MapLayer layer = MapLayer::Terrain;

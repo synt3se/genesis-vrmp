@@ -11,11 +11,11 @@ namespace genesis {
 
 enum class WaterKind : uint8_t { Dry, Lake, Ocean };
 
-// Связность меняет только тип водоёма. Площадь воды задаёт общий порог высоты.
+// Связность меняет только тип водоёма. Уровень воды задаёт береговой узел рельефа.
 class WaterBodies {
 public:
     WaterBodies() = default;
-    WaterBodies(GridSize size, std::span<const float> elevation, double waterFraction);
+    WaterBodies(GridSize size, std::span<const float> elevation);
 
     [[nodiscard]] std::optional<float> level() const { return level_; }
     [[nodiscard]] WaterKind at(int32_t cell) const { return cells_[cell]; }

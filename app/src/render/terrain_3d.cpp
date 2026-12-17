@@ -101,6 +101,7 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
     const float scale = .94f * camera.zoom * std::min(width / extentX, height / extentY);
     const float centerX = width * .5f + camera.offsetX;
     const float centerY = height * .5f + camera.offsetY;
+    const bool showWater = display.layer == MapLayer::Terrain || display.layer == MapLayer::Water;
 
     // Duplicate the outermost samples at the boundary to cover the full cell footprint.
     const int stride = map.width + 2;
@@ -111,7 +112,7 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
             const int cell = idx(std::clamp(col, 0, map.width - 1), std::clamp(row, 0, map.height - 1), map.width);
             const float x = std::clamp(col + .5f, 0.f, float(map.width)) - map.width * .5f;
             const float y = std::clamp(row + .5f, 0.f, float(map.height)) - map.height * .5f;
-            const bool wet = display.layer != MapLayer::Elevation && map.isWater(cell);
+            const bool wet = showWater && map.isWater(cell);
             const float surface = map.elevation[cell] + (wet ? map.waterDepthAt(cell) : 0.f);
             const float z = (surface - .5f) * vertical;
             const float forward = sy * x + cy * y;

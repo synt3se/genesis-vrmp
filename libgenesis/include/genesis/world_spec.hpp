@@ -9,7 +9,6 @@ namespace genesis {
 struct WorldSpec {
     int32_t width = 100;
     int32_t height = 100;
-    double waterFraction = 0.18;  // Верхний предел для общей площади моря и озёр.
     TerrainSettings terrain{};
 };
 
@@ -28,15 +27,10 @@ struct Range {
 };
 
 inline constexpr Range<int32_t> side{32, 256};
-inline constexpr Range<double> waterFraction{0.0, 1.0};
-inline constexpr Range<float> lowlandFrequency{0.008f, 0.070f};
-inline constexpr Range<float> ridgeFrequency{0.008f, 0.050f};
-inline constexpr Range<float> erosionFrequency{0.008f, 0.050f};
-inline constexpr Range<double> erosion{-0.60, 0.60};
-inline constexpr Range<double> mountainLift{0.0, 1.4};
-inline constexpr Range<double> baseAmplitude{0.2, 1.2};
-inline constexpr Range<double> foothillHeight{0.0, 0.13};
-inline constexpr Range<double> valleyDepth{0.0, 1.2};
+inline constexpr Range<float> continentalnessScale{1024.f, 8192.f};
+inline constexpr Range<float> erosionScale{512.f, 4096.f};
+inline constexpr Range<float> peaksValleysScale{160.f, 2048.f};
+inline constexpr Range<float> erosionBias{-.60f, .60f};
 
 } // namespace limits
 } // namespace genesis

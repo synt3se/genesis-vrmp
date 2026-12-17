@@ -22,15 +22,10 @@ std::optional<InputError> validate(const WorldSpec& spec) {
 
     check("width", spec.width, limits::side);
     check("height", spec.height, limits::side);
-    check("waterFraction", spec.waterFraction, limits::waterFraction);
-    check("terrain.lowlandFrequency", spec.terrain.lowlandFrequency, limits::lowlandFrequency);
-    check("terrain.ridgeFrequency", spec.terrain.ridgeFrequency, limits::ridgeFrequency);
-    check("terrain.erosionFrequency", spec.terrain.erosionFrequency, limits::erosionFrequency);
-    check("terrain.erosion", spec.terrain.erosion, limits::erosion);
-    check("terrain.mountainLift", spec.terrain.mountainLift, limits::mountainLift);
-    check("terrain.baseAmplitude", spec.terrain.baseAmplitude, limits::baseAmplitude);
-    check("terrain.foothillHeight", spec.terrain.foothillHeight, limits::foothillHeight);
-    check("terrain.valleyDepth", spec.terrain.valleyDepth, limits::valleyDepth);
+    check("terrain.continentalnessScale", spec.terrain.continentalnessScale, limits::continentalnessScale);
+    check("terrain.erosionScale", spec.terrain.erosionScale, limits::erosionScale);
+    check("terrain.peaksValleysScale", spec.terrain.peaksValleysScale, limits::peaksValleysScale);
+    check("terrain.erosionBias", spec.terrain.erosionBias, limits::erosionBias);
     return error;
 }
 

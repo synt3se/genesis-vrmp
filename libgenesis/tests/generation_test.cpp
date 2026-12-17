@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string_view>
@@ -30,24 +29,31 @@ TEST_CASE("Ошибка запроса сообщает поле с недопу
         spec.height = 31;
         checkInvalid(spec, "height");
     }
-    SUBCASE("Доля воды должна быть конечной и попадать в единичный отрезок") {
-        spec.waterFraction = std::numeric_limits<double>::quiet_NaN();
-        checkInvalid(spec, "waterFraction");
-        spec.waterFraction = 1.01;
-        checkInvalid(spec, "waterFraction");
-        spec.waterFraction = -0.01;
-        checkInvalid(spec, "waterFraction");
+    SUBCASE("Масштабы задаются в метрах и должны быть конечными") {
+        spec.terrain.continentalnessScale = std::numeric_limits<float>::quiet_NaN();
+        checkInvalid(spec, "terrain.continentalnessScale");
+        spec.terrain.continentalnessScale = limits::continentalnessScale.min - 1;
+        checkInvalid(spec, "terrain.continentalnessScale");
     }
-    SUBCASE("Рельеф") {
-        spec.terrain.erosion = std::numeric_limits<double>::infinity();
-        checkInvalid(spec, "erosion");
+    SUBCASE("У каждого поля свой диапазон масштаба") {
+        spec.terrain.erosionScale = limits::erosionScale.max + 1;
+        checkInvalid(spec, "terrain.erosionScale");
+        spec.terrain.erosionScale = limits::erosionScale.min;
+        spec.terrain.peaksValleysScale = 0;
+        checkInvalid(spec, "terrain.peaksValleysScale");
+    }
+    SUBCASE("Смещение эрозии") {
+        spec.terrain.erosionBias = std::numeric_limits<float>::infinity();
+        checkInvalid(spec, "terrain.erosionBias");
+        spec.terrain.erosionBias = limits::erosionBias.min - .01f;
+        checkInvalid(spec, "terrain.erosionBias");
     }
     SUBCASE("При нескольких ошибках сохраняется первое поле") {
         spec.width = 31;
-        spec.terrain.valleyDepth = 2;
+        spec.terrain.peaksValleysScale = -1;
         checkInvalid(spec, "width");
         spec.width = 32;
-        checkInvalid(spec, "terrain.valleyDepth");
+        checkInvalid(spec, "terrain.peaksValleysScale");
     }
 }
 
@@ -55,8 +61,10 @@ TEST_CASE("Результат хранит исходный запрос, фак
     GenerationRequest request;
     request.spec.width = 32;
     request.spec.height = 256;
-    request.spec.waterFraction = 0.29;
-    request.spec.terrain.normalize = true;
+    request.spec.terrain.continentalnessScale = limits::continentalnessScale.max;
+    request.spec.terrain.erosionScale = limits::erosionScale.min;
+    request.spec.terrain.peaksValleysScale = limits::peaksValleysScale.max;
+    request.spec.terrain.erosionBias = limits::erosionBias.min;
     request.seed = (uint64_t{1} << 32) + 42;
     const auto result = generateWorld(request);
     const auto* outcome = std::get_if<GenerationOutcome>(&result);
@@ -65,32 +73,47 @@ TEST_CASE("Результат хранит исходный запрос, фак
     CHECK(outcome->request.seed == request.seed);
     CHECK(outcome->request.spec.width == request.spec.width);
     CHECK(outcome->request.spec.height == request.spec.height);
-    CHECK(outcome->request.spec.waterFraction == request.spec.waterFraction);
-    CHECK(outcome->request.spec.terrain.normalize);
+    CHECK(outcome->request.spec.terrain == request.spec.terrain);
     CHECK(world.seed == request.seed);
     CHECK_FALSE(world.version.empty());
     CHECK(world.version == GEN_VERSION);
     REQUIRE(world.size.width == request.spec.width);
     REQUIRE(world.size.height == request.spec.height);
+    CHECK(kCellSizeMeters == 16);
+    CHECK(cellCenterMeters(0) == 8);
+    CHECK(cellCenterMeters(1) == 24);
+    CHECK(world.size.widthMeters() == 512);
+    CHECK(world.size.heightMeters() == 4096);
+    CHECK(cellCenterMeters(world.size.height - 1) == 4088);
     constexpr std::size_t area = 32 * 256;
     CHECK(world.terrain.elevation.size() == area);
-    CHECK(world.terrain.uplift.size() == area);
+    CHECK(world.terrain.samples.size() == area);
 }
 
 TEST_CASE("Повторная попытка с тем же seed воспроизводит поля и использует старшие биты") {
     WorldSpec spec{.width = 256, .height = 32};
-    spec.terrain.normalize = true;
     constexpr uint64_t seed = (uint64_t{1} << 32) + 42;
     const auto a = generatedWorld(spec, seed);
     const auto b = generatedWorld(spec, seed);
     const auto& elevation = a.terrain.elevation;
     REQUIRE(elevation.size() == 256 * 32);
     CHECK(elevation == b.terrain.elevation);
-    CHECK(a.terrain.uplift == b.terrain.uplift);
+    CHECK(a.terrain.samples == b.terrain.samples);
     CHECK(a.water.level() == b.water.level());
     CHECK(elevation != generatedWorld(spec, 42).terrain.elevation);
-    CHECK(*std::min_element(elevation.begin(), elevation.end()) == 0.0f);
-    CHECK(*std::max_element(elevation.begin(), elevation.end()) == 1.0f);
+}
+
+TEST_CASE("Расширение карты сохраняет значения шумов, рельеф и границы воды в общей области") {
+    const auto small = generatedWorld({.width = 53, .height = 40}, 42);
+    const auto large = generatedWorld({.width = 103, .height = 65}, 42);
+    for (int32_t i = 0; i < small.size.area(); ++i) {
+        const auto j = idx(cellX(i, small.size.width), cellY(i, small.size.width), large.size.width);
+        REQUIRE(small.terrain.samples[i] == large.terrain.samples[j]);
+        REQUIRE(small.terrain.elevation[i] == large.terrain.elevation[j]);
+        // Вода у старого края может оказаться замкнутым озером на большой карте.
+        REQUIRE(small.isWater(i) == large.isWater(j));
+        REQUIRE(small.waterDepthAt(i) == large.waterDepthAt(j));
+    }
 }
 
 } // namespace genesis

@@ -13,25 +13,21 @@ bool slider(const char* label, int32_t& value, limits::Range<int32_t> range, con
     return ImGui::SliderScalar(label, ImGuiDataType_S32, &value, &range.min, &range.max, format, kClamp);
 }
 
-bool slider(const char* label, float& value, limits::Range<float> range, const char* format = "%.3f") {
+bool slider(const char* label, float& value, limits::Range<float> range, const char* format = "%.0f м") {
     return ImGui::SliderFloat(label, &value, range.min, range.max, format, kClamp);
 }
 
-bool slider(const char* label, double& value, limits::Range<double> range, const char* format = "%.2f") {
-    return ImGui::SliderScalar(label, ImGuiDataType_Double, &value, &range.min, &range.max, format, kClamp);
-}
-
 bool terrainControls(TerrainSettings& t) {
-    ImGui::PushItemWidth(-ImGui::CalcTextSize("частота низин   ").x);
-    bool changed = slider("частота низин", t.lowlandFrequency, limits::lowlandFrequency);
-    changed |= slider("гребни", t.ridgeFrequency, limits::ridgeFrequency);
-    changed |= slider("поле эрозии", t.erosionFrequency, limits::erosionFrequency);
-    changed |= slider("эрозия", t.erosion, limits::erosion);
-    changed |= slider("подъём гор", t.mountainLift, limits::mountainLift);
-    changed |= slider("основание", t.baseAmplitude, limits::baseAmplitude);
-    changed |= slider("подножия", t.foothillHeight, limits::foothillHeight, "%.3f");
-    changed |= slider("долины", t.valleyDepth, limits::valleyDepth);
-    changed |= ImGui::Checkbox("Растянуть высоты до 0...1", &t.normalize);
+    ImGui::TextUnformatted("Масштабы шума");
+    ImGui::PushItemWidth(-ImGui::CalcTextSize("пики и долины   ").x);
+    bool changed = slider("материки", t.continentalnessScale, limits::continentalnessScale);
+    ImGui::SetItemTooltip("Континентальность задаёт берег и ограничивает рост гор у моря.");
+    changed |= slider("эрозия", t.erosionScale, limits::erosionScale);
+    ImGui::SetItemTooltip("Размер областей с разной прочностью грунта.");
+    changed |= slider("пики и долины", t.peaksValleysScale, limits::peaksValleysScale);
+    ImGui::SetItemTooltip("При большем масштабе вершины и долины расположены дальше друг от друга.");
+    changed |= slider("сдвиг эрозии", t.erosionBias, limits::erosionBias, "%+.2f");
+    ImGui::SetItemTooltip("Чем выше эрозия, тем слабее грунт и тем ниже горы.");
     ImGui::PopItemWidth();
     return changed;
 }
@@ -47,9 +43,9 @@ bool generationSection(GenerationRequest& request) {
     bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
     changed |= slider("ширина", spec.width, limits::side);
     changed |= slider("высота", spec.height, limits::side);
-    changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
-    ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
-                          100.0 * spec.waterFraction);
+    const GridSize size{spec.width, spec.height};
+    ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
+                       kCellSizeMeters, kCellSizeMeters);
     if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= terrainControls(spec.terrain);
         ImGui::TreePop();
