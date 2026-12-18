@@ -48,8 +48,10 @@ std::optional<InputError> validateSplines(const TerrainSplines& splines) {
     return {};
 }
 
+} // namespace
+
 // Проверяем до выделения массивов. При нескольких ошибках показываем первую по порядку полей.
-std::optional<InputError> validate(const WorldSpec& spec) {
+std::optional<InputError> validateWorldSpec(const WorldSpec& spec) {
     std::optional<InputError> error;
     const auto check = [&](const char* field, auto value, auto range) {
         if (!error && !range.contains(value)) {
@@ -70,8 +72,6 @@ std::optional<InputError> validate(const WorldSpec& spec) {
     return validateSplines(terrain.splines);
 }
 
-} // namespace
-
 GenerationResult generateWorld(const GenerationRequest& request) {
     WorldGenerator generator;
     if (auto error = generator.generate(request)) {
@@ -82,7 +82,7 @@ GenerationResult generateWorld(const GenerationRequest& request) {
 
 std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, bool restart) {
     const auto& spec = request.spec;
-    if (auto error = validate(spec)) {
+    if (auto error = validateWorldSpec(spec)) {
         return error;
     }
 

@@ -8,6 +8,7 @@
 #include "genesis/generation.hpp"
 #include "map_display.hpp"
 #include "render/map_view.hpp"
+#include "ui/settings_dialog.hpp"
 #include "ui/spline_editor.hpp"
 #include "ui/window.hpp"
 #include "visual_map.hpp"
@@ -35,6 +36,7 @@ private:
     UiWindow mainWindow_;
     std::optional<UiWindow> splineWindow_;
     SplineEditor splineEditor_;
+    SettingsDialog settingsDialog_;
     std::variant<WorldGenerator, Snapshot> source_;
     MapDisplay display_;
     MapView mapView_;

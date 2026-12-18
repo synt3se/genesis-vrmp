@@ -1,0 +1,144 @@
+#include "settings.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <iomanip>
+#include <istream>
+#include <locale>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+
+namespace genesis {
+namespace {
+
+constexpr std::array<std::string_view, 6> kLayers{
+    "terrain", "elevation", "water", "continentalness", "erosion", "peaksValleys"
+};
+
+std::optional<InputError> validate(const Settings& settings) {
+    if (auto error = validateWorldSpec(settings.generation.spec)) { return error; }
+    const auto& display = settings.display;
+    if (static_cast<std::size_t>(display.layer) >= kLayers.size()) {
+        return InputError{"layer", "Неизвестный слой карты."};
+    }
+    if (!limits::Range<float>{0.f, 80.f}.contains(display.style.reliefExaggeration)) {
+        return InputError{"reliefExaggeration", "Масштаб Z должен быть от 0 до 80."};
+    }
+    if (!limits::Range<float>{0.f, 1.f}.contains(display.style.ambient)) {
+        return InputError{"ambient", "Освещённость должна быть от 0 до 1."};
+    }
+    return {};
+}
+
+// Порядок полей версии 1 общий для чтения и записи.
+void fields(auto& settings, auto field) {
+    auto row = [&](std::string_view name, auto& values) {
+        std::apply([&](auto&... v) { field(name, v...); }, values);
+    };
+    auto& spec = settings.generation.spec;
+    auto& t = spec.terrain;
+    auto& s = t.splines;
+    field("seed", settings.generation.seed);
+    field("width", spec.width);
+    field("height", spec.height);
+    field("continentalnessScale", t.continentalnessScale);
+    field("erosionScale", t.erosionScale);
+    field("peaksValleysScale", t.peaksValleysScale);
+    field("erosionBias", t.erosionBias);
+    row("continentalness", s.continentalness);
+    row("erosion", s.erosion);
+    row("peaksValleys", s.peaksValleys);
+    field("heights");
+    for (auto& section : s.heights) {
+        for (auto& profile : section) { row("", profile); }
+    }
+    auto& d = settings.display;
+    field("layer", d.layer);
+    field("threeD", d.threeD);
+    field("wireframe", d.wireframe);
+    field("reliefExaggeration", d.style.reliefExaggeration);
+    field("ambient", d.style.ambient);
+    field("end");
+}
+
+bool tag(std::istream& in, std::string_view name) {
+    std::string token;
+    return (in >> std::setw(64) >> token) && token == name;
+}
+
+template<class T>
+bool readValue(std::istream& in, T& value) {
+    std::string token;
+    if (!(in >> std::setw(64) >> token) || token.size() == 64) { return false; }
+    if constexpr (std::is_same_v<T, MapLayer>) {
+        const auto layer = std::ranges::find(kLayers, token);
+        if (layer == kLayers.end()) { return false; }
+        value = static_cast<MapLayer>(layer - kLayers.begin());
+        return true;
+    } else if constexpr (std::is_same_v<T, bool>) {
+        value = token == "1";
+        return value || token == "0";
+    } else {
+        const char* end = token.data() + token.size();
+        const auto [pos, error] = std::from_chars(token.data(), end, value);
+        return error == std::errc{} && pos == end;
+    }
+}
+
+template<class T>
+void appendValue(std::string& text, T value) {
+    if (text.back() != '\n') { text += ' '; }
+    if constexpr (std::is_same_v<T, MapLayer>) {
+        text += kLayers[static_cast<std::size_t>(value)];
+    } else if constexpr (std::is_same_v<T, bool>) {
+        text += value ? '1' : '0';
+    } else {
+        char buffer[64];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+        text.append(buffer, result.ptr);
+    }
+}
+
+} // namespace
+
+std::optional<InputError> readSettings(std::istream& in, Settings& target) {
+    std::istream data(in.rdbuf());
+    data.imbue(std::locale::classic());
+    if (!in || !tag(data, "GENESIS_SETTINGS") || !tag(data, "1")) {
+        return InputError{"settings", "Ожидается файл настроек GENESIS_SETTINGS версии 1."};
+    }
+    Settings candidate;
+    std::optional<InputError> error;
+    fields(candidate, [&](std::string_view name, auto&... values) {
+        if (error) { return; }
+        if ((!name.empty() && !tag(data, name)) || !(readValue(data, values) && ...)) {
+            error = InputError{std::string(name.empty() ? "heights" : name), "Поле пропущено или повреждено."};
+        }
+    });
+    if (error) { return error; }
+    data >> std::ws;
+    if (!data.eof() || data.bad()) { return InputError{"settings", "Лишние данные после конца файла."}; }
+    if (auto invalid = validate(candidate)) { return invalid; }
+    target = candidate;
+    return {};
+}
+
+std::optional<InputError> writeSettings(std::ostream& out, const Settings& settings) {
+    if (auto error = validate(settings)) { return error; }
+    std::string text = "GENESIS_SETTINGS 1\n";
+    fields(settings, [&](std::string_view name, const auto&... values) {
+        text += name;
+        (appendValue(text, values), ...);
+        text += '\n';
+    });
+    if (!out.write(text.data(), static_cast<std::streamsize>(text.size()))) {
+        return InputError{"settings", "Не удалось записать настройки."};
+    }
+    return {};
+}
+
+} // namespace genesis

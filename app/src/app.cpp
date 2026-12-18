@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include "cartography/map_image.hpp"
+#include "settings.hpp"
 #include "ui/sidebar.hpp"
 
 namespace genesis {
@@ -116,24 +117,27 @@ bool App::drawEditor() {
 
 void App::drawControls() {
     const auto* generator = std::get_if<WorldGenerator>(&source_);
-    const auto previous = display_;
-    viewSection(display_, generator ? &generator->request().spec.terrain.splines : nullptr);
-    const bool displayChanged = previous.layer != display_.layer || previous.style != display_.style;
+    Settings settings{.display = display_};
+    viewSection(settings.display, generator ? &generator->request().spec.terrain.splines : nullptr);
 
     GenerationActions actions;
-    GenerationRequest request;
+    auto& request = settings.generation;
     if (generator) {
         request = generator->request();
         actions = generationSection(request);
+        actions.changed |= settingsDialog_.draw(settings);
     } else {
         snapshotInfo(map());
     }
 
+    const auto previous = display_;
+    display_ = settings.display;
+    const bool displayChanged = previous.layer != display_.layer || previous.style != display_.style;
     if (actions.changed) {
-        const bool reset = splineWindow_ && generator->request().spec.terrain.splines != request.spec.terrain.splines;
+        const bool splinesChanged = generator->request().spec.terrain.splines != request.spec.terrain.splines;
         if (!regenerate(request, displayChanged)) {
             display_ = previous;
-        } else if (reset) {
+        } else if (splineWindow_ && splinesChanged) {
             splineWindow_->redraw().request();
         }
     } else if (displayChanged && !refreshMap()) {

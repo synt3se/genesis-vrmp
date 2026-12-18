@@ -82,6 +82,27 @@ The map updates live. Use Ctrl+Z and Ctrl+Y to undo and redo, or **Сброси�
 the default curves. Edits survive seed changes and closing the editor for the current
 app session. Press Escape outside a text field to close the editor.
 
+### Saving and loading settings
+
+On a generated map, use **Настройки (.txt) → Экспорт...** to save a preset and
+**Импорт...** to load it. Enter a filename or a full path. The default is
+`terrain-settings.txt` in the working directory shown in the dialog. The app adds
+`.txt` if you omit the extension and asks before replacing an existing file.
+Press Enter to confirm or Escape to cancel. To try the import, open
+[`assets/demo/terrain-settings.txt`](assets/demo/terrain-settings.txt) for the default
+terrain with seed 42.
+
+The `GENESIS_SETTINGS 1` text format stores the seed, grid dimensions, three noise
+scales, erosion bias, every spline knot and height, and the layer, 3D, wireframe,
+vertical scale and lighting controls. In `heights`, each group of five rows belongs
+to one continentalness knot. Rows run in erosion order and columns in P&V order.
+The coast knot determines the water surface. Camera position, selection and undo
+history stay local to the session.
+
+Import validates the entire file before updating the map and any open spline editor.
+If validation fails, the dialog reports the affected field and the current map stays
+unchanged. Settings are available only for generated maps. Use `--map` for v2 snapshots.
+
 ## Developing
 
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
@@ -93,6 +114,8 @@ app session. Press Escape outside a text field to close the editor.
   `render/map_view.cpp` handles cameras, picking, and texture updates.
 - `app/src/spline_state.cpp` handles selection, dragging, and undo history.
   `ui/spline_editor.cpp` draws the controls and graphs.
+- `app/src/settings.cpp` defines the text format for both reading and writing.
+  `settings_file.cpp` handles file access and `ui/settings_dialog.cpp` presents the dialog.
 - `app/src/app.cpp` coordinates both windows. Each `UiWindow` owns its SDL renderer,
   ImGui context, and redraw schedule.
 

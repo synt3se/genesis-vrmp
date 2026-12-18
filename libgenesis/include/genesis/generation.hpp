@@ -28,6 +28,7 @@ struct GenerationOutcome {
 
 using GenerationResult = std::variant<InputError, GenerationOutcome>;
 
+[[nodiscard]] std::optional<InputError> validateWorldSpec(const WorldSpec& spec);
 [[nodiscard]] GenerationResult generateWorld(const GenerationRequest& request);
 
 enum class GenerationStage {
