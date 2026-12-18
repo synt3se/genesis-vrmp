@@ -25,10 +25,11 @@ constexpr ColorStop kWater[] = {
 };
 
 constexpr ColorStop kLand[] = {
+    // Уровень равнин близок к воде. Песчаный оттенок оставляем у самой кромки.
     {0.00f, {226, 212, 164, 255}},
-    {0.012f, {164, 196, 124, 255}},
-    {0.05f, {148, 184, 104, 255}},
-    {0.18f, {98, 157, 89, 255}},
+    {0.0007f, {177, 200, 125, 255}},
+    {0.014f, {147, 186, 101, 255}},
+    {0.15f, {98, 157, 89, 255}},
     {0.32f, {76, 132, 79, 255}},
     {0.55f, {156, 150, 98, 255}},
     {0.75f, {136, 116, 96, 255}},
@@ -56,11 +57,13 @@ Pixel sampleGradient(std::span<const ColorStop> stops, float position) {
     return stops.back().color;
 }
 
-float elevationAt(const VisualMap& map, int32_t x, int32_t y) {
+float surfaceAt(const VisualMap& map, int32_t x, int32_t y) {
     // Продлеваем край карты. Подстановка нуля создала бы ложный обрыв вдоль рамки.
     x = std::clamp(x, 0, map.width - 1);
     y = std::clamp(y, 0, map.height - 1);
-    return map.elevation[idx(x, y, map.width)];
+    // При расчёте уклона берега учитываем поверхность воды, как в 3D.
+    const auto cell = idx(x, y, map.width);
+    return map.elevation[cell] + map.waterDepthAt(cell);
 }
 
 float waterShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
@@ -92,8 +95,8 @@ float terrainShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
 
     // Между левым и правым соседом две клетки, отсюда множитель 0.5.
     const float scale = 0.5f * style.reliefExaggeration;
-    const float dx = (elevationAt(map, x + 1, y) - elevationAt(map, x - 1, y)) * scale;
-    const float dy = (elevationAt(map, x, y + 1) - elevationAt(map, x, y - 1)) * scale;
+    const float dx = (surfaceAt(map, x + 1, y) - surfaceAt(map, x - 1, y)) * scale;
+    const float dy = (surfaceAt(map, x, y + 1) - surfaceAt(map, x, y - 1)) * scale;
 
     // Y растёт к югу. Направление к источнику на северо-западе равно
     // (-0.5, -0.5, kLightZ), а нормаль к склону пропорциональна (-dx, -dy, 1).

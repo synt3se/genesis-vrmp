@@ -41,11 +41,20 @@ The default 128 × 128 map spans 2048 × 2048 m. Each cell covers 16 × 16 m.
 Water covers 18.2% on average across seeds 0 through 1023. Each seed has its own
 shoreline. The default coast is at C = −0.415 and height 0.30.
 
+The coastal plain rises gently to C = 0.18. Farther inland, strong erosion
+(E ≥ 0.42) keeps the ground nearly level even at high P&V. Where erosion is
+weak, low valleys separate rolling foothills and taller ridges.
+
+To check for usable flat land, measure local relief (the highest minus the lowest
+height in a patch). Across the same 1024 seeds, 41.3% of dry cells center a
+fully dry 9 × 9 patch (144 × 144 m) with a height range of 0.010 or less.
+For 17 × 17 patches (272 × 272 m), the share is 16.8%. Heights are normalized.
+
 Under **Рельеф**, increase a noise scale to make its features wider.
 **материки** (1920 m) controls the size of continents and basins. Lower it for
-more small lakes. **эрозия** (1440 m) controls how far regions of similar soil
-strength extend. **пики и долины** (672 m) controls the spacing of hilltops and
-valleys. Increase **сдвиг эрозии** to lower the peaks while keeping the shoreline fixed.
+more small lakes. **эрозия** (1792 m) controls how far regions of similar soil
+strength extend. **пики и долины** (896 m) controls the spacing of hilltops and
+valleys. Increase **сдвиг эрозии** to expand inland plains while keeping the shoreline fixed.
 
 Toggle **3D** at the top of the sidebar. Both views share the same height field and
 let you inspect continentalness, erosion, and peaks and valleys (P&V) as separate layers.
@@ -83,10 +92,11 @@ Selecting a different E displays a different height profile at the same C coordi
   The dashed line marks the water surface. The ocean floor and shore each use a single
   height per continentalness knot across all erosion and P&V values. To change one of
   these heights, use the C graph or the **Высота H** field.
-- To widen the plains, move the first land knot (C = 0.10) to the right.
-- To shape the hills, select C = 0.34 and edit the P&V curve. The heights vary
-  from valley to crest even where erosion keeps the terrain below mountain height.
-  Moving the mountain knot (C = 0.68) to the right spreads the climb over a wider area.
+- To widen the coastal plain, move the first land knot (C = 0.18) to the right.
+- To shape the hills, select C = 0.40 and E = −0.30 and edit the P&V curve.
+  At E = 0.42 the same curve is nearly level. Moving the E = 0.42 knot to the
+  left expands the inland plains.
+- Move the mountain knot (C = 0.72) to the right to make the climb more gradual.
 
 The map updates live. Use Ctrl+Z and Ctrl+Y to undo and redo, or **Сбросить** to restore
 the default curves. Edits survive seed changes and closing the editor for the current

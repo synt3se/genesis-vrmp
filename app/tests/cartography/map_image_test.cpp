@@ -32,6 +32,23 @@ TEST_CASE("Раскраска рельефа использует глубину
     CHECK(paintMap(map, display).pixels == colors.pixels);
 }
 
+TEST_CASE("При одинаковой поверхности озера глубина дна не меняет освещение берега") {
+    Snapshot snapshot;
+    snapshot.width = 3;
+    snapshot.height = 1;
+    snapshot.seaLevel = .25f;
+    snapshot.elevation = {.5f, .501f, .501f};
+    snapshot.depths = {0.f, 0.f, 0.f};
+    snapshot.water = {WaterKind::Lake, WaterKind::Dry, WaterKind::Dry};
+
+    const auto shallow = paintMap(VisualMap{snapshot}, {});
+    snapshot.elevation[0] = .125f;
+    snapshot.depths[0] = .375f;
+    const auto deep = paintMap(VisualMap{snapshot}, {});
+    CHECK(shallow.pixels[0] != deep.pixels[0]);
+    CHECK(shallow.pixels[1] == deep.pixels[1]);
+}
+
 TEST_CASE("Слой высот сохраняет порядок клеток и абсолютную шкалу яркости") {
     Snapshot snapshot;
     snapshot.width = 3;

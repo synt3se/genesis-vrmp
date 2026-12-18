@@ -16,7 +16,7 @@ TEST_CASE("На берегу даже прочный грунт и пик P&V н
             CHECK(terrainHeight({offshore, erosion, pv}) <= kCoastHeight);
             CHECK(terrainHeight({kCoastContinentalness, erosion, pv}) == kCoastHeight);
             CHECK(terrainHeight({inland, erosion, pv}) > kCoastHeight);
-            CHECK(terrainHeight({.10f, erosion, pv}) <= .325f);
+            CHECK(terrainHeight({.18f, erosion, pv}) <= .310f);
         }
     }
 }
@@ -28,21 +28,29 @@ TEST_CASE("В глубине материка пики растут на про�
     CHECK(peak > .85f);
     CHECK(peak > valley);
     CHECK(valley > kCoastHeight);
-    CHECK(eroded < .5f);
+    CHECK(eroded < .32f);
 }
 
 TEST_CASE("Холмы имеют собственные долины и вершины между равниной и горами") {
-    // В холмистой зоне пики P&V дают заметный подъём даже на слабом грунте.
-    for (float erosion : {-.30f, .05f, .42f}) {
-        const float valley = terrainHeight({.34f, erosion, -.40f});
-        const float crest = terrainHeight({.34f, erosion, .32f});
-        CHECK(crest - valley > .09f);
-        CHECK(crest > .40f);
-        CHECK(crest < .55f);
+    for (float erosion : {-.30f, .05f}) {
+        const float valley = terrainHeight({.40f, erosion, -.50f});
+        const float crest = terrainHeight({.40f, erosion, .38f});
+        CHECK(crest - valley > .06f);
+        CHECK(crest > .38f);
+        CHECK(crest < .50f);
     }
-    CHECK(terrainHeight({.34f, -1.f, 1.f}) < .60f);
-    CHECK(terrainHeight({.68f, -.30f, .32f}) > .80f);
-    CHECK(terrainHeight({1.f, .42f, 1.f}) < .60f);
+    CHECK(terrainHeight({.40f, -1.f, 1.f}) < .50f);
+    CHECK(terrainHeight({.72f, -.30f, .38f}) > .75f);
+}
+
+TEST_CASE("Сильная эрозия оставляет равнины и в глубине материка") {
+    for (float c : {.40f, .55f, .72f, 1.f}) {
+        const float valley = terrainHeight({c, .42f, -1.f});
+        const float crest = terrainHeight({c, .42f, 1.f});
+        CHECK(valley > kCoastHeight);
+        CHECK(crest - valley < .016f);
+        CHECK(crest < .33f);
+    }
 }
 
 TEST_CASE("Изменённые координаты узлов задают положение профиля по всем трём осям") {
@@ -54,7 +62,7 @@ TEST_CASE("Изменённые координаты узлов задают п�
     const TerrainSample point{.5f, .2f, .125f};
     CHECK(terrainHeight(point, s) == .93f);
     CHECK(terrainHeight(point) != .93f);
-    CHECK(terrainHeight({.5f, .2f, .32f}, s) == s.heights[5][2][3]);
+    CHECK(terrainHeight({.5f, .2f, s.peaksValleys[3]}, s) == s.heights[5][2][3]);
     CHECK(terrainHeight({.5f, .42f, .125f}, s) == s.heights[5][3][2]);
 }
 
@@ -110,10 +118,42 @@ TEST_CASE("Профиль по умолчанию сохраняет водоё�
     CHECK(withLakes >= maps / 4);
     CHECK(highestNewLand > kCoastHeight);
     CHECK(highestNewLand <= kCoastHeight + .012f);
-    CHECK(hills > .28 * (total - water));
-    CHECK(steepEdges < .015 * landEdges);
-    CHECK(highlands > .05 * total);
-    CHECK(highlands < .09 * total);
+    CHECK(hills > .12 * (total - water));
+    CHECK(steepEdges < .005 * landEdges);
+    CHECK(highlands > .01 * total);
+    CHECK(highlands < .04 * total);
+}
+
+TEST_CASE("На равнине перепад высот мал на всём сухом участке 9 × 9 клеток") {
+    constexpr int radius = 4;
+    int dry = 0, flat = 0, inland = 0, flatInland = 0;
+    for (int seed = 0; seed < 16; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        const auto [width, height] = world.size;
+        const auto& elevation = world.terrain.elevation;
+        for (int i = 0; i < world.size.area(); ++i) {
+            if (world.isWater(i)) { continue; }
+            const bool far = world.terrain.samples[i].continentalness >= .20f;
+            ++dry;
+            inland += far;
+            const int x = cellX(i, width), y = cellY(i, width);
+            if (x < radius || x >= width - radius || y < radius || y >= height - radius) { continue; }
+            float low = elevation[i], high = elevation[i];
+            for (int dy = -radius; dy <= radius; ++dy) {
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const float h = elevation[i + dy * width + dx];
+                    low = std::min(low, h);
+                    high = std::max(high, h);
+                }
+            }
+            if (low > kCoastHeight && high - low <= .01f) {
+                ++flat;
+                flatInland += far;
+            }
+        }
+    }
+    CHECK(flat > .35 * dry);
+    CHECK(flatInland > .08 * inland);
 }
 
 TEST_CASE("Даже при малом масштабе материков береговые клетки остаются равниной") {
@@ -141,7 +181,7 @@ TEST_CASE("Даже при малом масштабе материков бер
 TEST_CASE("Высота не убывает с ростом C и P&V и не растёт с усилением эрозии") {
     constexpr float tolerance = 1e-6f;
     float previousC = -1.f;
-    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .10f, .29f, .34f, .51f, .68f, .95f, 1.f}) {
+    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .18f, .29f, .40f, .51f, .72f, .95f, 1.f}) {
         CAPTURE(c);
         for (int i = 0; i <= 40; ++i) {
             const float e = i / 20.f - 1.f;

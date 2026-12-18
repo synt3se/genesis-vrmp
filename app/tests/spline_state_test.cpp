@@ -159,9 +159,10 @@ TEST_CASE("Перетаскивание не меняет концы оси и �
 TEST_CASE("На графиках берег остаётся между дном и сушей") {
     GenerationRequest request;
     auto& splines = request.spec.terrain.splines;
+    splines.setHeight(5, 2, 1, .303f);
     SplineCursor cursor{splines.coastIndex, 0, 0};
     cursor.setHeight(splines, 1.f);
-    CHECK(splines.coastHeight() == .314f);
+    CHECK(splines.coastHeight() == .302f);
     cursor.setHeight(splines, 0.f);
     CHECK(splines.coastHeight() == .215f);
     cursor.c = 1;
