@@ -7,8 +7,8 @@
 namespace genesis {
 
 struct WorldSpec {
-    int32_t width = 100;
-    int32_t height = 100;
+    int32_t width = 128;
+    int32_t height = 128;
     TerrainSettings terrain{};
 };
 

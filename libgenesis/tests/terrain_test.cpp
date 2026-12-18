@@ -31,6 +31,20 @@ TEST_CASE("В глубине материка пики растут на про�
     CHECK(eroded < .5f);
 }
 
+TEST_CASE("Холмы имеют собственные долины и вершины между равниной и горами") {
+    // В холмистой зоне пики P&V дают заметный подъём даже на слабом грунте.
+    for (float erosion : {-.30f, .05f, .42f}) {
+        const float valley = terrainHeight({.34f, erosion, -.40f});
+        const float crest = terrainHeight({.34f, erosion, .32f});
+        CHECK(crest - valley > .09f);
+        CHECK(crest > .40f);
+        CHECK(crest < .55f);
+    }
+    CHECK(terrainHeight({.34f, -1.f, 1.f}) < .60f);
+    CHECK(terrainHeight({.68f, -.30f, .32f}) > .80f);
+    CHECK(terrainHeight({1.f, .42f, 1.f}) < .60f);
+}
+
 TEST_CASE("Изменённые координаты узлов задают положение профиля по всем трём осям") {
     TerrainSplines s;
     s.continentalness[5] = .5f;
@@ -59,11 +73,12 @@ TEST_CASE("Внутри трёх интервалов высота интерп�
     CHECK(terrainHeight(point, s) == doctest::Approx(expected).epsilon(1e-6));
 }
 
-TEST_CASE("На типичных картах вода занимает около 18%, а отступившее море оставляет равнину") {
+TEST_CASE("Профиль по умолчанию сохраняет водоёмы, равнины и пологий переход через холмы") {
     // Проверяем среднее по нескольким картам. У каждого seed своя доля суши и воды.
     constexpr int maps = 32;
     constexpr float previousCoast = -.18f;
     int total = 0, water = 0, ocean = 0, withLakes = 0, highlands = 0;
+    int hills = 0, landEdges = 0, steepEdges = 0;
     float highestNewLand = 0.f;
     for (int seed = 0; seed < maps; ++seed) {
         const auto world = generatedWorld({}, seed);
@@ -73,10 +88,18 @@ TEST_CASE("На типичных картах вода занимает окол
             water += world.isWater(i);
             ocean += world.isOcean(i);
             lakeCells += world.water.at(i) == WaterKind::Lake;
+            if (world.isWater(i)) { continue; }
             const float h = world.terrain.elevation[i];
+            hills += h >= .36f && h < .60f;
             highlands += h >= .60f;
-            if (!world.isWater(i) && world.terrain.samples[i].continentalness <= previousCoast) {
+            if (world.terrain.samples[i].continentalness <= previousCoast) {
                 highestNewLand = std::max(highestNewLand, h);
+            }
+            // Считаем каждую пару соседних клеток суши один раз.
+            for (int32_t j : neighbors4(world.size, i)) {
+                if (j <= i || world.isWater(j)) { continue; }
+                ++landEdges;
+                steepEdges += std::abs(h - world.terrain.elevation[j]) > .05f;
             }
         }
         withLakes += lakeCells >= 10;
@@ -87,6 +110,8 @@ TEST_CASE("На типичных картах вода занимает окол
     CHECK(withLakes >= maps / 4);
     CHECK(highestNewLand > kCoastHeight);
     CHECK(highestNewLand <= kCoastHeight + .012f);
+    CHECK(hills > .28 * (total - water));
+    CHECK(steepEdges < .015 * landEdges);
     CHECK(highlands > .05 * total);
     CHECK(highlands < .09 * total);
 }
@@ -116,7 +141,7 @@ TEST_CASE("Даже при малом масштабе материков бер
 TEST_CASE("Высота не убывает с ростом C и P&V и не растёт с усилением эрозии") {
     constexpr float tolerance = 1e-6f;
     float previousC = -1.f;
-    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .10f, .29f, .40f, .65f, .95f, 1.f}) {
+    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .10f, .29f, .34f, .51f, .68f, .95f, 1.f}) {
         CAPTURE(c);
         for (int i = 0; i <= 40; ++i) {
             const float e = i / 20.f - 1.f;

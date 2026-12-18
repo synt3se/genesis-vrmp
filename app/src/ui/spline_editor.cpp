@@ -139,6 +139,10 @@ void pointTooltip(const TerrainSplines& splines, Axis axis, SplineCursor point) 
             hint = "\nСдвиг влево уменьшает площадь воды, вправо — увеличивает.";
         } else if (axis == Axis::Continentalness && i == splines.coastIndex + 1) {
             hint = "\nСдвиньте узел вправо, чтобы расширить прибрежную равнину.";
+        } else if (axis == Axis::Continentalness && i == splines.coastIndex + 2) {
+            hint = "\nХолмы. Меняйте высоты на графике P&V для выбранной эрозии.";
+        } else if (axis == Axis::Continentalness && i == splines.coastIndex + 3) {
+            hint = "\nСдвиньте узел вправо, чтобы сделать подъём от холмов к горам положе.";
         }
         ImGui::SetTooltip("%s%s %+.3f    H %.3f\nВысота от %.3f до %.3f%s",
                           coast ? "Берег    " : "", name, x, h, low, high, hint);

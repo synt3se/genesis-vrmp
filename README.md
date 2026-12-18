@@ -37,12 +37,15 @@ meson test -C build
 
 Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
 
-Each cell covers 16 × 16 m. Under **Рельеф**, adjust the scale of each noise field in meters.
-The default coast is at C = −0.415 and height 0.30. Broad plains extend inland to
-C = 0.10. On 100 × 100 maps with seeds 0 through 1023, water covers 18.2% on average.
-Each seed has its own shoreline. For more small lakes, lower **материки** from
-1536 m to 1024 m. This changes the layout of the continents.
-Increase **сдвиг эрозии** to lower the peaks while keeping the shoreline fixed.
+The default 128 × 128 map spans 2048 × 2048 m. Each cell covers 16 × 16 m.
+Water covers 18.2% on average across seeds 0 through 1023. Each seed has its own
+shoreline. The default coast is at C = −0.415 and height 0.30.
+
+Under **Рельеф**, increase a noise scale to make its features wider.
+**материки** (1920 m) controls the size of continents and basins. Lower it for
+more small lakes. **эрозия** (1440 m) controls how far regions of similar soil
+strength extend. **пики и долины** (672 m) controls the spacing of hilltops and
+valleys. Increase **сдвиг эрозии** to lower the peaks while keeping the shoreline fixed.
 
 Toggle **3D** at the top of the sidebar. Both views share the same height field and
 let you inspect continentalness, erosion, and peaks and valleys (P&V) as separate layers.
@@ -80,9 +83,10 @@ Selecting a different E displays a different height profile at the same C coordi
   The dashed line marks the water surface. The ocean floor and shore each use a single
   height per continentalness knot across all erosion and P&V values. To change one of
   these heights, use the C graph or the **Высота H** field.
-- To widen the plains, move the first land knot (C = 0.10) to the right while keeping
-  its height steady. To bring mountain peaks closer to the plains, move the next
-  knot (C = 0.40) to the left. Moving a knot horizontally affects all profiles.
+- To widen the plains, move the first land knot (C = 0.10) to the right.
+- To shape the hills, select C = 0.34 and edit the P&V curve. The heights vary
+  from valley to crest even where erosion keeps the terrain below mountain height.
+  Moving the mountain knot (C = 0.68) to the right spreads the climb over a wider area.
 
 The map updates live. Use Ctrl+Z and Ctrl+Y to undo and redo, or **Сбросить** to restore
 the default curves. Edits survive seed changes and closing the editor for the current
@@ -108,6 +112,8 @@ history stay local to the session.
 Import validates the entire file before updating the map and any open spline editor.
 If validation fails, the dialog reports the affected field and the current map stays
 unchanged. Settings are available only for generated maps. Use `--map` for v2 snapshots.
+Older presets retain their saved dimensions, noise scales and splines. Use
+**Сбросить настройки** in the main window to try the new defaults with the same seed.
 
 ## Developing
 

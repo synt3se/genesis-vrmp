@@ -6,9 +6,9 @@ namespace genesis {
 
 struct TerrainSettings {
     // Масштаб первой октавы каждого шума в метрах.
-    float continentalnessScale = 1536.f;
-    float erosionScale = 1152.f;
-    float peaksValleysScale = 512.f;
+    float continentalnessScale = 1920.f;
+    float erosionScale = 1440.f;
+    float peaksValleysScale = 672.f;
     float erosionBias = 0.f;
     TerrainSplines splines{};
 
