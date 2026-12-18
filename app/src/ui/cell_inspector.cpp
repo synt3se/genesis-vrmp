@@ -11,11 +11,13 @@ namespace {
 
 void cellDetails(const VisualMap& map, int32_t cell) {
     const World* world = map.generatedWorld();
-    const int32_t x = cellX(cell, map.width);
-    const int32_t y = cellY(cell, map.width);
+    const auto origin = world ? world->origin : GridOrigin{};
+    const int32_t x = origin.x + cellX(cell, map.width);
+    const int32_t y = origin.y + cellY(cell, map.width);
     ImGui::Text("Клетка (%d, %d)", x, y);
     if (world) {
-        ImGui::Text("Центр (%d, %d) м", cellCenterMeters(x), cellCenterMeters(y));
+        ImGui::Text("Центр (%lld, %lld) м", static_cast<long long>(cellCenterMeters(x)),
+                    static_cast<long long>(cellCenterMeters(y)));
     }
     ImGui::Text("Высота %.3f", map.elevation[cell]);
     if (map.isWater(cell)) {
@@ -44,6 +46,10 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
         return;
     }
     if (world->isWater(selectedCell)) {
+        if (const auto span = world->water.oceanSpan()) {
+            ImGui::TextWrapped("В 2D море занимает не менее %d клеток в ширину или высоту.", span);
+            return;
+        }
         ImGui::TextWrapped("%s", world->isOcean(selectedCell)
             ? "Море соединено с краем карты через соседние по стороне клетки воды."
             : "У озера нет выхода к краю карты по воде.");

@@ -37,7 +37,13 @@ meson test -C build
 
 Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
 
-The default 128 × 128 map spans 2048 × 2048 m. Each cell covers 16 × 16 m.
+In 2D, hold the right mouse button and drag to explore the generated world in any
+direction. The inspector shows signed cell coordinates and meters, including west
+and north of the origin. Press Home to return to the starting area. Width and
+height set the starting area and the finite 3D preview. Switching back to 2D
+restores the camera. Imported map snapshots retain their original bounds.
+
+The default 128 × 128 starting area spans 2048 × 2048 m. Each cell covers 16 × 16 m.
 Water covers 18.2% on average across seeds 0 through 1023. Each seed has its own
 shoreline. The default coast is at C = −0.415 and height 0.30.
 
@@ -62,7 +68,10 @@ Click a cell to see its center in meters and all three noise values.
 Changing the terrain controls updates the preview and preserves the camera.
 The **масштаб Z** slider adjusts vertical exaggeration and shading for display only.
 Use **Сетка** for a wireframe overlay. The **Высоты** layer reveals the ground under water,
-and **Водоёмы** distinguishes seas from lakes.
+and **Водоёмы** distinguishes seas from lakes. On the scrolling map, a connected
+body of water at least 128 cells across on either axis counts as a sea. Smaller
+bodies are lakes. Panning leaves these labels unchanged. In a finite generated
+preview, water connected to the edge of the preview counts as sea.
 
 | Input | Action |
 | --- | --- |
@@ -125,11 +134,30 @@ unchanged. Settings are available only for generated maps. Use `--map` for v2 sn
 Older presets retain their saved dimensions, noise scales and splines. Use
 **Сбросить настройки** in the main window to try the new defaults with the same seed.
 
+### Scrolling and caching
+
+The 2D view generates 64 × 64 cell tiles on demand and keeps up to 2048 recently
+used tiles in memory (128 MiB of noise and elevation data). The oldest unused
+tiles are evicted first. Changing the seed or noise settings clears the tiles.
+Editing splines reuses the noise and refreshes elevations as tiles are needed.
+Layer and lighting changes only repaint the map. Nothing is written to disk.
+
+The generator supports cell coordinates from −2³⁰ through 2³⁰ − 1 on each axis.
+The view reserves space for surrounding cells at the numeric limits. At maximum
+zoom-out the longer visible side spans up to 2048 cells so the active area fits
+in the cache. You can keep panning at every zoom level.
+
 ## Developing
 
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
   `terrain.cpp` samples the three noise fields and applies the splines. A spline edit
   reuses those samples. `water_bodies.cpp` classifies seas and lakes.
+- `GenerationRequest::origin` gives the signed world coordinates of the first
+  cell. Array indices stay local. `app/src/terrain_cache.cpp` combines tiles
+  before classifying water and keeps neighboring cells available for shading.
+  `libgenesis/src/cell_workers.cpp` splits noise, height and pixel calculations
+  among the caller and up to three persistent worker threads. Workers sleep
+  between jobs. SDL rendering stays on the main thread.
 - `app/src/visual_map.hpp` gives the viewer a read-only view of either a generated world
   or a v2 snapshot. Reacquire the view after updating the generator.
 - `app/src/cartography/map_image.cpp` builds the pixel colors for all layers.

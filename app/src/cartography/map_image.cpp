@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <span>
 
+#include "genesis/cell_workers.hpp"
 #include "genesis/grid.hpp"
 #include "genesis/world.hpp"
 #include "visual_map.hpp"
@@ -66,17 +68,19 @@ float surfaceAt(const VisualMap& map, int32_t x, int32_t y) {
     return map.elevation[cell] + map.waterDepthAt(cell);
 }
 
-float waterShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
+int32_t shadowReach(const MapStyle& style, float seaLevel) {
+    if (style.ambient >= 1.f) { return 0; }
+    // За один шаг на северо-запад луч к солнцу поднимается на sqrt(2).
+    const float maxRise = (1.f - seaLevel) * style.reliefExaggeration;
+    return static_cast<int32_t>(maxRise / std::numbers::sqrt2_v<float>);
+}
+
+float waterShade(const VisualMap& map, int32_t cell, const MapStyle& style, int32_t reach) {
     const auto x = cellX(cell, map.width);
     const auto y = cellY(cell, map.width);
-    const float maxRise = (1.0f - map.level.value_or(0.0f)) * style.reliefExaggeration;
-
-    // Идём от поверхности воды к солнцу. При угле 45 градусов за диагональный
-    // шаг луч поднимается на sqrt(2) в тех же единицах, что и высота берега.
-    for (int32_t step = 1; step <= std::min(x, y); ++step) {
+    const int32_t steps = std::min({x, y, reach});
+    for (int32_t step = 1; step <= steps; ++step) {
         const float rayRise = step * std::numbers::sqrt2_v<float>;
-        if (rayRise >= maxRise) { break; }
-
         const auto shore = idx(x - step, y - step, map.width);
         const float rise = (map.elevation[shore] - map.level.value_or(0.0f)) * style.reliefExaggeration;
         if (rise > rayRise) {
@@ -110,7 +114,7 @@ float terrainShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
     return (ambient + (1.0f - ambient) * direct) / flatLight;
 }
 
-Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style) {
+Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style, int32_t reach) {
     const float height = map.elevation[cell];
     const float sea = map.level.value_or(0.0f);
 
@@ -119,7 +123,7 @@ Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style) {
     if (map.isWater(cell)) {
         const float depth = sea > 0.0f ? map.waterDepthAt(cell) / sea : 0.0f;
         base = sampleGradient(kWater, depth);
-        shade = waterShade(map, cell, style);
+        shade = waterShade(map, cell, style, reach);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;
         base = sampleGradient(kLand, altitude);
@@ -145,40 +149,66 @@ Pixel grayscale(float value) {
 }
 
 template<class ColorAt>
-PixelImage paintCells(const VisualMap& map, ColorAt colorAt) {
-    PixelImage image{map.width, map.height, {}};
-    image.pixels.reserve(map.elevation.size());
-    for (int32_t cell = 0; cell < map.width * map.height; ++cell) {
-        image.pixels.push_back(colorAt(cell));
-    }
+PixelImage paintCells(const VisualMap& map, MapRegion region, PreviousImage previous, ColorAt colorAt) {
+    PixelImage image{region.width, region.height, {}};
+    image.pixels.resize(static_cast<std::size_t>(region.width) * region.height);
+    forCellRanges(image.pixels.size(), [&](std::size_t begin, std::size_t end) {
+        // При сдвиге окна заново красим только появившиеся полосы.
+        const auto* old = previous.image;
+        for (auto i = begin; i < end; ++i) {
+            const auto x = cellX(i, region.width), y = cellY(i, region.width);
+            const auto u = int64_t{x} + previous.dx, v = int64_t{y} + previous.dy;
+            image.pixels[i] = old && u >= 0 && v >= 0 && u < old->width && v < old->height
+                ? old->pixels[idx(u, v, old->width)]
+                : colorAt(idx(region.x + x, region.y + y, map.width));
+        }
+    });
     return image;
 }
 
-PixelImage paintNoise(const VisualMap& map, float TerrainSample::*field) {
+PixelImage paintNoise(const VisualMap& map, MapRegion region, PreviousImage previous, float TerrainSample::*field) {
     const auto* world = map.generatedWorld();
     if (!world || world->terrain.samples.size() != map.elevation.size()) { return {}; }
-    return paintCells(map, [&](int32_t cell) {
+    return paintCells(map, region, previous, [&](int32_t cell) {
         return grayscale((world->terrain.samples[cell].*field + 1.f) * .5f);
     });
 }
 
 } // namespace
 
+int32_t mapPadding(const MapDisplay& display, float seaLevel) {
+    if (display.layer != MapLayer::Terrain) { return 0; }
+    return std::max<int32_t>(1, shadowReach(display.style, seaLevel));
+}
+
 PixelImage paintMap(const VisualMap& map, const MapDisplay& display) {
-    if (!map.hasElevation()) { return {}; }
+    return paintMap(map, display, {0, 0, map.width, map.height});
+}
+
+PixelImage paintMap(const VisualMap& map, const MapDisplay& display, MapRegion region, PreviousImage previous) {
+    if (!map.hasElevation() || map.elevation.size() > std::numeric_limits<int32_t>::max() ||
+        region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
+        region.x > map.width - region.width || region.y > map.height - region.height) {
+        return {};
+    }
+    if (previous.image && !previous.image->valid()) { previous = {}; }
     switch (display.layer) {
-    case MapLayer::Terrain:
-        return paintCells(map, [&](int32_t cell) { return terrainColor(map, cell, display.style); });
+    case MapLayer::Terrain: {
+        const int32_t reach = shadowReach(display.style, map.level.value_or(0.f));
+        return paintCells(map, region, previous, [&](int32_t cell) {
+            return terrainColor(map, cell, display.style, reach);
+        });
+    }
     case MapLayer::Water:
-        return paintCells(map, [&](int32_t cell) { return waterColor(map, cell); });
+        return paintCells(map, region, previous, [&](int32_t cell) { return waterColor(map, cell); });
     case MapLayer::Elevation:
-        return paintCells(map, [&](int32_t cell) { return grayscale(map.elevation[cell]); });
+        return paintCells(map, region, previous, [&](int32_t cell) { return grayscale(map.elevation[cell]); });
     case MapLayer::Continentalness:
-        return paintNoise(map, &TerrainSample::continentalness);
+        return paintNoise(map, region, previous, &TerrainSample::continentalness);
     case MapLayer::Erosion:
-        return paintNoise(map, &TerrainSample::erosion);
+        return paintNoise(map, region, previous, &TerrainSample::erosion);
     case MapLayer::PeaksValleys:
-        return paintNoise(map, &TerrainSample::peaksValleys);
+        return paintNoise(map, region, previous, &TerrainSample::peaksValleys);
     }
     return {};
 }

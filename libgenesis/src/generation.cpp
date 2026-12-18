@@ -48,6 +48,21 @@ std::optional<InputError> validateSplines(const TerrainSplines& splines) {
     return {};
 }
 
+std::optional<InputError> validateRequest(const GenerationRequest& request) {
+    const auto& spec = request.spec;
+    if (auto error = validateWorldSpec(spec)) { return error; }
+    const auto fits = [](int32_t origin, int32_t count) {
+        return origin >= limits::cellCoordinate.min && origin <= limits::cellCoordinate.max - (count - 1);
+    };
+    if (!fits(request.origin.x, spec.width)) {
+        return InputError{"origin.x", "Область выходит за границы мира по оси X."};
+    }
+    if (!fits(request.origin.y, spec.height)) {
+        return InputError{"origin.y", "Область выходит за границы мира по оси Y."};
+    }
+    return {};
+}
+
 } // namespace
 
 // Проверяем до выделения массивов. При нескольких ошибках показываем первую по порядку полей.
@@ -80,27 +95,37 @@ GenerationResult generateWorld(const GenerationRequest& request) {
     return std::move(generator.result_);
 }
 
+std::optional<InputError> generateTerrainRegion(const GenerationRequest& request, Terrain& terrain) {
+    if (auto error = validateRequest(request)) { return error; }
+    buildTerrain(request, terrain);
+    return {};
+}
+
 std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, bool restart) {
     const auto& spec = request.spec;
-    if (auto error = validateWorldSpec(spec)) {
+    if (auto error = validateRequest(request)) {
         return error;
     }
 
     auto& world = result_.world;
     const auto& previous = result_.request.spec;
     const bool noiseChanged = restart || world.terrain.samples.empty() || request.seed != result_.request.seed ||
+                              request.origin != result_.request.origin ||
                               spec.width != previous.width || spec.height != previous.height ||
                               !spec.terrain.sameNoise(previous.terrain);
+    const bool terrainChanged = noiseChanged || spec.terrain.splines != previous.terrain.splines;
     changes_ = {};
     if (noiseChanged) {
         world.size = {spec.width, spec.height};
         world.seed = request.seed;
-        sampleTerrainNoise(world.terrain, world.size, world.seed, spec.terrain);
-    }
-    // При перетаскивании узлов повторно используем уже рассчитанные поля шума.
-    if (noiseChanged || spec.terrain.splines != previous.terrain.splines) {
-        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water};
+        world.origin = request.origin;
+        buildTerrain(request, world.terrain);
+    } else if (terrainChanged) {
+        // При перетаскивании узлов повторно используем уже рассчитанные поля шума.
         applyTerrainSplines(world.terrain, spec.terrain.splines);
+    }
+    if (terrainChanged) {
+        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water};
         world.water = WaterBodies(world.size, world.terrain.elevation, spec.terrain.splines);
         changes_ = stages;
     }

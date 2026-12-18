@@ -68,7 +68,9 @@ VisualMap App::map() const {
 }
 
 bool App::refreshMap() {
-    if (!mapView_.setBackground(mainWindow_.renderer(), paintMap(map(), display_))) {
+    const auto* generator = std::get_if<WorldGenerator>(&source_);
+    if (!mapView_.setBackground(mainWindow_.renderer(), paintMap(map(), display_),
+                                generator ? &generator->request() : nullptr)) {
         error_ = "Не удалось показать карту.";
         return false;
     }
@@ -159,13 +161,17 @@ void App::drawMap() {
     if (sidebarOpen) { drawControls(); }
 
     // Заимствуем данные после всех изменений генератора в этом кадре.
-    const auto current = map();
-    if (!mapView_.prepareView(renderer, current, display_)) {
+    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer); }
+    const auto base = map();
+    if (!mapView_.prepareView(renderer, base, display_)) {
+        error_ = display_.threeD ? "Не удалось показать 3D." : "Не удалось загрузить участок карты.";
         display_.threeD = false;
-        error_ = "Не удалось показать 3D.";
+        endSidebar();
+        mainWindow_.present();
+        return;
     }
+    const auto current = mapView_.activeMap(base);
     if (sidebarOpen) {
-        if (!display_.threeD) { mapView_.drawMinimap(renderer); }
         inspectorSection(current, mapView_.selectedCell());
         if (display_.layer == MapLayer::Elevation) {
             elevationLegend(current.level);

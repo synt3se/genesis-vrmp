@@ -8,33 +8,37 @@
 #include "render/camera.hpp"
 #include "render/terrain_3d.hpp"
 #include "sdl_ptr.hpp"
+#include "terrain_cache.hpp"
 
 namespace genesis {
 
 class MapView {
 public:
-    bool setBackground(SDL_Renderer* renderer, PixelImage image);
+    bool setBackground(SDL_Renderer* renderer, PixelImage image, const GenerationRequest* request);
     bool prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display);
+    VisualMap activeMap(const VisualMap& base) const;
     void setViewport(const SDL_FRect& area);
     void draw(SDL_Renderer* renderer);
     void drawMinimap(SDL_Renderer* renderer);
 
     void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
     void clearHover() { mouse_.reset(); }
-    void clearSelection() { selectCell(-1); }
+    void clearSelection() { selectCell({}); }
     int32_t hoveredCell() const;
-    int32_t selectedCell() const { return selectedCell_; }
+    int32_t selectedCell() const;
 
 private:
     void moveMouse(SDL_FPoint point, SDL_MouseButtonFlags buttons);
     void handleButton(const SDL_MouseButtonEvent& button);
     void zoom(const SDL_MouseWheelEvent& wheel);
     void fit();
-    void clampCamera();
+    void clampCamera(std::optional<SDL_FPoint> anchor = {});
 
-    int32_t cellAt(SDL_FPoint point) const;
-    void selectCell(int32_t cell);
-    void drawCellOutline(SDL_Renderer* renderer, int32_t cell, Pixel color) const;
+    bool prepareWindow(SDL_Renderer* renderer, const MapDisplay& display);
+    std::optional<SDL_Point> cellAt(SDL_FPoint point) const;
+    int32_t localIndex(std::optional<SDL_Point> cell) const;
+    void selectCell(std::optional<SDL_Point> cell);
+    void drawCellOutline(SDL_Renderer* renderer, std::optional<SDL_Point> cell, Pixel color) const;
 
     PixelImage colors_;
     SDL_FRect viewport_{};
@@ -45,6 +49,12 @@ private:
     TexturePtr texture_;
     TexturePtr minimap_;
 
+    std::optional<TerrainCache> cache_;
+    World window_;
+    SDL_Rect painted_{};
+    PixelImage windowColors_;
+    bool repaint_ = false;
+
     OrbitCamera orbit_;
     TerrainFrame frame_;
     TexturePtr preview_;
@@ -54,7 +64,7 @@ private:
     // Позиции мыши и область карты измеряются в пикселях рендерера.
     std::optional<SDL_FPoint> mouse_;
     std::optional<SDL_FPoint> press_;
-    int32_t selectedCell_ = -1;
+    std::optional<SDL_Point> selected_;
 };
 
 } // namespace genesis

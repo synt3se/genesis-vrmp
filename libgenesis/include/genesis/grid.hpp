@@ -7,9 +7,17 @@ namespace genesis {
 
 inline constexpr int32_t kCellSizeMeters = 16;
 
-constexpr int32_t cellCenterMeters(int32_t coordinate) {
-    return coordinate * kCellSizeMeters + kCellSizeMeters / 2;
+constexpr int64_t cellCenterMeters(int32_t coordinate) {
+    return int64_t{coordinate} * kCellSizeMeters + kCellSizeMeters / 2;
 }
+
+// Глобальные координаты верхней левой клетки. Индексы в массивах остаются локальными.
+struct GridOrigin {
+    int32_t x = 0;
+    int32_t y = 0;
+
+    bool operator==(const GridOrigin&) const = default;
+};
 
 struct GridSize {
     int32_t width = 0;

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace genesis {
@@ -23,6 +24,12 @@ struct PixelImage {
     int32_t height = 0;
     // Строки RGBA идут сверху вниз, поэтому SDL принимает весь буфер за один вызов.
     std::vector<Pixel> pixels;
+
+    [[nodiscard]] bool valid() const {
+        const auto count = int64_t{width} * height;
+        return width > 0 && height > 0 && count <= std::numeric_limits<int32_t>::max() &&
+               static_cast<std::size_t>(count) == pixels.size();
+    }
 };
 
 } // namespace genesis

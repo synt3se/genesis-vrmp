@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "FastNoiseLite.h"
+#include "genesis/cell_workers.hpp"
 
 namespace genesis {
 namespace {
@@ -47,21 +48,37 @@ Segment segment(const std::array<float, N>& knots, float x) {
 
 } // namespace
 
-void sampleTerrainNoise(Terrain& terrain, GridSize size, uint64_t seed, const TerrainSettings& settings) {
-    const auto continents = noise(seed, Field::Continentalness, settings.continentalnessScale, 3, .32f);
-    const auto erosion = noise(seed, Field::Erosion, settings.erosionScale, 3, .38f);
-    const auto peaks = noise(seed, Field::PeaksValleys, settings.peaksValleysScale, 4, .45f);
+void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
+    const auto& settings = request.spec.terrain;
+    const GridSize size{request.spec.width, request.spec.height};
+    const auto continents = noise(request.seed, Field::Continentalness, settings.continentalnessScale, 3, .32f);
+    const auto erosion = noise(request.seed, Field::Erosion, settings.erosionScale, 3, .38f);
+    const auto peaks = noise(request.seed, Field::PeaksValleys, settings.peaksValleysScale, 4, .45f);
 
-    terrain.samples.resize(size.area());
-    for (int32_t i = 0; i < size.area(); ++i) {
-        const float x = static_cast<float>(cellCenterMeters(cellX(i, size.width)));
-        const float y = static_cast<float>(cellCenterMeters(cellY(i, size.width)));
-        terrain.samples[i] = {
+    const auto sample = [&](auto x, auto y) {
+        return TerrainSample{
             .continentalness = std::clamp(continents.GetNoise(x, y), -1.f, 1.f),
             .erosion = std::clamp(erosion.GetNoise(x, y) + settings.erosionBias, -1.f, 1.f),
             .peaksValleys = std::clamp(peaks.GetNoise(x, y), -1.f, 1.f),
         };
-    }
+    };
+
+    terrain.samples.resize(size.area());
+    terrain.elevation.resize(size.area());
+    forCellRanges(terrain.samples.size(), [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+            const auto x = request.origin.x + cellX(i, size.width);
+            const auto y = request.origin.y + cellY(i, size.width);
+            const auto mx = cellCenterMeters(x);
+            const auto my = cellCenterMeters(y);
+            // Сохраняем прежние значения float на исходной карте. Точность определяется
+            // мировой клеткой, чтобы перекрывающиеся участки совпадали до бита.
+            terrain.samples[i] = inBounds(x, y, limits::side.max, limits::side.max)
+                ? sample(static_cast<float>(mx), static_cast<float>(my))
+                : sample(static_cast<double>(mx), static_cast<double>(my));
+            terrain.elevation[i] = terrainHeight(terrain.samples[i], settings.splines);
+        }
+    });
 }
 
 float terrainHeight(TerrainSample sample) {
@@ -85,8 +102,11 @@ float terrainHeight(TerrainSample sample, const TerrainSplines& splines) {
 
 void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines) {
     terrain.elevation.resize(terrain.samples.size());
-    std::transform(terrain.samples.begin(), terrain.samples.end(), terrain.elevation.begin(),
-                   [&](TerrainSample sample) { return terrainHeight(sample, splines); });
+    forCellRanges(terrain.samples.size(), [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+            terrain.elevation[i] = terrainHeight(terrain.samples[i], splines);
+        }
+    });
 }
 
 } // namespace genesis

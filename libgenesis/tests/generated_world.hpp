@@ -10,8 +10,8 @@
 
 namespace genesis {
 
-inline World generatedWorld(const WorldSpec& spec, uint64_t seed) {
-    auto result = generateWorld({spec, seed});
+inline World generatedWorld(const WorldSpec& spec, uint64_t seed, GridOrigin origin = {}) {
+    auto result = generateWorld({spec, seed, origin});
     if (const auto* error = std::get_if<InputError>(&result)) {
         FAIL("Ошибка поля " << error->field << " - " << error->message);
     }

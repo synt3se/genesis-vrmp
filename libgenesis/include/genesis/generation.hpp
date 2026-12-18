@@ -14,6 +14,7 @@ namespace genesis {
 struct GenerationRequest {
     WorldSpec spec{};
     uint64_t seed = 0;
+    GridOrigin origin{};
 };
 
 struct InputError {
@@ -30,6 +31,11 @@ using GenerationResult = std::variant<InputError, GenerationOutcome>;
 
 [[nodiscard]] std::optional<InputError> validateWorldSpec(const WorldSpec& spec);
 [[nodiscard]] GenerationResult generateWorld(const GenerationRequest& request);
+
+// Водоёмы классифицируются после сборки области из соседних фрагментов.
+[[nodiscard]] std::optional<InputError> generateTerrainRegion(const GenerationRequest& request, Terrain& terrain);
+// Пересчитывает высоты по сохранённым шумам и уже проверенным сплайнам.
+void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines);
 
 enum class GenerationStage {
     Terrain, Water

@@ -17,11 +17,12 @@ void checkChanges(const WorldGenerator& generator, std::initializer_list<S> expe
 // Независимый запуск с тем же запросом не содержит данных от предыдущих карт.
 void checkFresh(const WorldGenerator& generator) {
     const auto& request = generator.request();
-    const auto expected = generatedWorld(request.spec, request.seed);
+    const auto expected = generatedWorld(request.spec, request.seed, request.origin);
     const auto& world = generator.world();
     REQUIRE(world.size.width == expected.size.width);
     REQUIRE(world.size.height == expected.size.height);
     CHECK(world.seed == expected.seed);
+    CHECK(world.origin == expected.origin);
     CHECK(world.terrain.elevation == expected.terrain.elevation);
     CHECK(world.terrain.samples == expected.terrain.samples);
     CHECK(world.water.level() == expected.water.level());
@@ -101,6 +102,30 @@ TEST_CASE("Правка сплайна пересчитывает рельеф �
     REQUIRE(generator.update(invalid));
     CHECK(generator.changes().empty());
     CHECK(generator.request().spec.terrain.splines == s);
+    checkFresh(generator);
+}
+
+TEST_CASE("Перемещение области обновляет шумы, недопустимое смещение сохраняет текущую карту") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 42};
+    REQUIRE_FALSE(generator.update(request));
+    const auto before = generator.world().terrain.samples;
+    request.origin = {-15, 54};
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Terrain, S::Water});
+    CHECK(generator.request().origin == request.origin);
+    CHECK(generator.world().terrain.samples != before);
+    checkFresh(generator);
+
+    REQUIRE_FALSE(generator.update(request));
+    CHECK(generator.changes().empty());
+    auto invalid = request;
+    invalid.origin.x = limits::cellCoordinate.max;
+    const auto error = generator.update(invalid);
+    REQUIRE(error);
+    CHECK(error->field == "origin.x");
+    CHECK(generator.request().origin == request.origin);
+    CHECK(generator.changes().empty());
     checkFresh(generator);
 }
 

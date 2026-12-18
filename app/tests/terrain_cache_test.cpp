@@ -1,0 +1,107 @@
+#include "doctest.h"
+
+#include "cartography/map_image.hpp"
+#include "terrain_cache.hpp"
+#include "visual_map.hpp"
+
+namespace genesis {
+
+TEST_CASE("Пересечение нуля и отрицательных границ блоков не меняет ни одну клетку рельефа") {
+    const GenerationRequest request{.spec = {.width = 131, .height = 78}, .seed = 42, .origin = {-65, -1}};
+    TerrainCache cache;
+    cache.configure(request.seed, request.spec.terrain);
+    World world;
+    REQUIRE(cache.assemble(request.origin, {request.spec.width, request.spec.height}, world));
+    CHECK(world.origin == request.origin);
+    CHECK(world.seed == request.seed);
+    CHECK(cache.generatedTiles() == 12);
+    Terrain expected;
+    REQUIRE_FALSE(generateTerrainRegion(request, expected));
+    CHECK(world.terrain.samples == expected.samples);
+    CHECK(world.terrain.elevation == expected.elevation);
+
+    REQUIRE(cache.assemble({-64, -1}, {130, 77}, world));
+    CHECK(cache.generatedTiles() == 12);
+    REQUIRE(cache.assemble({-129, -1}, {64, 1}, world));
+    CHECK(cache.generatedTiles() == 13);
+    REQUIRE(cache.assemble(request.origin, {131, 78}, world));
+    CHECK(cache.generatedTiles() == 13);
+    CHECK(world.terrain.elevation == expected.elevation);
+}
+
+TEST_CASE("Изменения сплайнов используют шумы, смена seed или масштаба удаляет старые блоки") {
+    TerrainCache cache;
+    TerrainSettings settings;
+    cache.configure(42, settings);
+    World world;
+    REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
+    REQUIRE(cache.size() == 2);
+    const auto original = world.terrain;
+    CHECK_FALSE(cache.configure(42, settings));
+    settings.splines.setHeight(3, 0, 0, .28f);
+    CHECK(cache.configure(42, settings));
+    REQUIRE(cache.assemble({0, 0}, {64, 64}, world));
+    REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
+    CHECK(cache.generatedTiles() == 2);
+    CHECK(world.terrain.samples == original.samples);
+    CHECK(world.terrain.elevation != original.elevation);
+    CHECK(world.water.level() == .28f);
+
+    CHECK(cache.configure(43, settings));
+    CHECK(cache.size() == 0);
+    REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
+    CHECK(world.terrain.samples != original.samples);
+    CHECK(cache.generatedTiles() == 4);
+    settings.erosionScale = 1024;
+    CHECK(cache.configure(43, settings));
+    CHECK(cache.size() == 0);
+    REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
+    Terrain expected;
+    REQUIRE_FALSE(generateTerrainRegion({.spec = {.width = 128, .height = 64, .terrain = settings},
+                                         .seed = 43, .origin = {-64, 0}}, expected));
+    CHECK(world.terrain.elevation == expected.elevation);
+    CHECK(world.terrain.samples == expected.samples);
+}
+
+TEST_CASE("При заполнении кэша вытесняется давно не использованный блок") {
+    TerrainCache cache(2);
+    World world;
+    const auto load = [&](int32_t x) {
+        REQUIRE(cache.assemble({x, 0}, {1, 1}, world));
+        CHECK(cache.size() <= 2);
+        return world.terrain.elevation.front();
+    };
+    load(0);
+    const auto previous = load(64);
+    load(1);
+    load(128);
+    load(0);
+    CHECK(cache.generatedTiles() == 3);
+    CHECK(load(64) == previous);
+    CHECK(cache.generatedTiles() == 4);
+    CHECK_FALSE(cache.assemble({limits::cellCoordinate.max, 0}, {2, 1}, world));
+}
+
+TEST_CASE("Сдвиг окна сохраняет подсветку и тип водоёмов на общей части карты") {
+    TerrainCache cache;
+    cache.configure(43, {});
+    World a, b;
+    constexpr int pad = kOceanSpan;
+    REQUIRE(cache.assemble({-pad, -pad}, {128 + 2 * pad, 128 + 2 * pad}, a));
+    REQUIRE(cache.assemble({32 - pad, 19 - pad}, {128 + 2 * pad, 128 + 2 * pad}, b));
+    for (auto layer : {MapLayer::Terrain, MapLayer::Water, MapLayer::Elevation,
+                       MapLayer::Continentalness, MapLayer::Erosion, MapLayer::PeaksValleys}) {
+        const MapDisplay display{.layer = layer, .style = {.reliefExaggeration = 80.f}};
+        const MapRegion crop{pad, pad, 128, 128};
+        const auto first = paintMap(VisualMap{a}, display, crop);
+        const auto second = paintMap(VisualMap{b}, display, crop);
+        REQUIRE(first.pixels.size() == 128 * 128);
+        REQUIRE(second.pixels.size() == first.pixels.size());
+        const auto forward = paintMap(VisualMap{b}, display, crop, {&first, 32, 19});
+        CHECK(forward.pixels == second.pixels);
+        const auto back = paintMap(VisualMap{a}, display, crop, {&second, -32, -19});
+        CHECK(back.pixels == first.pixels);
+    }
+}
+
+} // namespace genesis

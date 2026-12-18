@@ -35,6 +35,7 @@ struct World {
 
     Terrain terrain;
     WaterBodies water;
+    GridOrigin origin{};
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
     [[nodiscard]] bool isOcean(int32_t cell) const { return water.at(cell) == WaterKind::Ocean; }

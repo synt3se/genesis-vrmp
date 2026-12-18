@@ -47,7 +47,9 @@ GenerationActions generationSection(GenerationRequest& request) {
     actions.repeatSeed = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
                          !ImGui::GetIO().WantTextInput;
     actions.changed |= slider("ширина", spec.width, limits::side);
+    ImGui::SetItemTooltip("Ширина стартовой области и 3D-карты. В 2D можно выйти за её пределы.");
     actions.changed |= slider("высота", spec.height, limits::side);
+    ImGui::SetItemTooltip("Высота стартовой области и 3D-карты. В 2D можно выйти за её пределы.");
     const GridSize size{spec.width, spec.height};
     ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
                        kCellSizeMeters, kCellSizeMeters);

@@ -1,4 +1,5 @@
 #include <cmath>
+#include <vector>
 
 #include "doctest.h"
 
@@ -52,6 +53,55 @@ TEST_CASE("Диагональ не соединяет озеро с морем, 
     const WaterBodies connected(size, heights);
     CHECK(connected.at(idx(2, 1, 5)) == WaterKind::Ocean);
     CHECK(connected.at(idx(3, 2, 5)) == WaterKind::Ocean);
+}
+
+TEST_CASE("В бескрайнем мире море определяется шириной или высотой связного водоёма") {
+    constexpr GridSize size{8, 5};
+    constexpr float heights[] = {
+        0, 0, 1, 1, 1, 1, 1, 1,
+        0, 0, 1, 1, 1, 1, 0, 1,
+        1, 1, 0, kCoastHeight, 0, 1, 0, 1,
+        1, 1, 1, 1, 1, 1, 0, 1,
+        1, 1, 1, 1, 1, 1, 1, 1,
+    };
+    const WaterBodies finite(size, heights);
+    const WaterBodies region(size, heights, {}, 3);
+    CHECK(finite.oceanSpan() == 0);
+    CHECK(region.oceanSpan() == 3);
+    // Угловой водоём 2 × 2 касается полосы 3 × 1 только по диагонали.
+    CHECK(finite.at(0) == WaterKind::Ocean);
+    CHECK(region.at(0) == WaterKind::Lake);
+    CHECK(region.at(idx(1, 1, size.width)) == WaterKind::Lake);
+    CHECK(region.at(idx(2, 1, size.width)) == WaterKind::Dry);
+    for (int i = 0; i < 3; ++i) {
+        for (auto cell : {idx(i + 2, 2, size.width), idx(6, i + 1, size.width)}) {
+            CHECK(finite.at(cell) == WaterKind::Lake);
+            CHECK(region.at(cell) == WaterKind::Ocean);
+        }
+    }
+}
+
+TEST_CASE("При сдвиге окна с запасом типы воды в общей видимой части сохраняются") {
+    constexpr int32_t span = 128;
+    constexpr GridSize size{2 * span + 96, 3};
+    const auto window = [&](int32_t origin) {
+        std::vector<float> heights(size.area(), 1.f);
+        for (int32_t x = 0; x < size.width; ++x) {
+            const auto wx = x + origin;
+            // Первое море на одном окне касается края. Ширина озера ровно на клетку меньше порога.
+            if ((wx >= -128 && wx <= 8) || (wx >= 10 && wx <= 136)) {
+                heights[idx(x, 1, size.width)] = 0.f;
+            }
+        }
+        return WaterBodies(size, heights, {}, span);
+    };
+    const auto west = window(-192);
+    const auto east = window(-128);
+    for (int x = 0; x < 32; ++x) {
+        const auto kind = west.at(idx(x + 192, 1, size.width));
+        CHECK(kind == east.at(idx(x + 128, 1, size.width)));
+        CHECK(kind == (x <= 8 ? WaterKind::Ocean : x == 9 ? WaterKind::Dry : WaterKind::Lake));
+    }
 }
 
 TEST_CASE("Из двух соседних озер выбирается левое, за границей карты соседей нет") {

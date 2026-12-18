@@ -131,4 +131,56 @@ TEST_CASE("Море и озеро разного цвета даже на нул
     CHECK(image.pixels[1] != image.pixels[2]);
 }
 
+TEST_CASE("Раскраска участка с соседями совпадает с полной картой вплоть до краёв") {
+    const auto sample = [](MapRegion area) {
+        World world;
+        world.size = {area.width, area.height};
+        for (int y = area.y; y < area.y + area.height; ++y) {
+            for (int x = area.x; x < area.x + area.width; ++x) {
+                // Наклонный берег пересекает все четыре стороны участка.
+                float height = x >= 24 || y >= 24 ? .4f + .01f * x + .004f * y : .12f;
+                if (x == 6 && y == 6) { height = 1.f; } // Тень до (20, 20).
+                world.terrain.elevation.push_back(height);
+                world.terrain.samples.push_back({x * .025f, y * .025f, (x - y) * .025f});
+            }
+        }
+        world.water = WaterBodies(world.size, world.terrain.elevation);
+        return world;
+    };
+    const auto whole = sample({0, 0, 40, 40});
+    for (auto layer : {MapLayer::Terrain, MapLayer::Elevation, MapLayer::Water, MapLayer::Continentalness,
+                       MapLayer::Erosion, MapLayer::PeaksValleys}) {
+        const MapDisplay display{.layer = layer};
+        const auto before = mapPadding(display, *whole.water.level());
+        const int after = layer == MapLayer::Terrain ? 1 : 0;
+        REQUIRE(before == (layer == MapLayer::Terrain ? 14 : 0));
+        const auto part = sample({20 - before, 20 - before, 10 + before + after, 8 + before + after});
+        const auto image = paintMap(VisualMap{part}, display, {before, before, 10, 8});
+        const auto reference = paintMap(VisualMap{whole}, display);
+        REQUIRE(image.width == 10);
+        REQUIRE(image.height == 8);
+        REQUIRE(image.pixels.size() == 80);
+        if (layer == MapLayer::Terrain) {
+            CHECK(image.pixels[0][0] < image.pixels[1][0]);
+        }
+        for (int y = 0; y < image.height; ++y) {
+            for (int x = 0; x < image.width; ++x) {
+                const auto expected = reference.pixels[idx(x + 20, y + 20, reference.width)];
+                CHECK(image.pixels[idx(x, y, image.width)] == expected);
+            }
+        }
+    }
+}
+
+TEST_CASE("Область раскраски должна целиком помещаться в карте") {
+    Snapshot snapshot;
+    snapshot.width = snapshot.height = 2;
+    snapshot.elevation.assign(4, .5f);
+    const VisualMap map{snapshot};
+    CHECK(paintMap(map, {}, {-1, 0, 1, 1}).pixels.empty());
+    CHECK(paintMap(map, {}, {0, 0, 0, 1}).pixels.empty());
+    CHECK(paintMap(map, {}, {1, 1, 2, 1}).pixels.empty());
+    CHECK(paintMap(map, {}, {0, 0, 2, 3}).pixels.empty());
+}
+
 } // namespace genesis

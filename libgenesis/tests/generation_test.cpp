@@ -1,11 +1,16 @@
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <future>
 #include <limits>
+#include <stdexcept>
 #include <string_view>
 #include <variant>
 
 #include "doctest.h"
 
 #include "generated_world.hpp"
+#include "genesis/cell_workers.hpp"
 
 namespace genesis {
 namespace {
@@ -156,6 +161,89 @@ TEST_CASE("Расширение карты сохраняет значения �
         REQUIRE(small.isWater(i) == large.isWater(j));
         REQUIRE(small.waterDepthAt(i) == large.waterDepthAt(j));
     }
+}
+
+TEST_CASE("Перекрывающиеся фрагменты совпадают в мировых координатах по обе стороны от нуля") {
+    CHECK(cellCenterMeters(-1) == -8);
+    CHECK(cellCenterMeters(-2) == -24);
+    for (GridOrigin origin : {GridOrigin{-850, -340}, {-23, -11}, {231, 228}}) {
+        const auto whole = generatedWorld({.width = 95, .height = 73}, 43, origin);
+        const GridOrigin offset{origin.x + 23, origin.y + 11};
+        const auto part = generatedWorld({.width = 61, .height = 57}, 43, offset);
+        REQUIRE(whole.origin == origin);
+        REQUIRE(part.origin == offset);
+        for (int32_t i = 0; i < part.size.area(); ++i) {
+            const auto j = idx(cellX(i, part.size.width) + 23, cellY(i, part.size.width) + 11, whole.size.width);
+            REQUIRE(part.terrain.samples[i] == whole.terrain.samples[j]);
+            REQUIRE(part.terrain.elevation[i] == whole.terrain.elevation[j]);
+            REQUIRE(part.isWater(i) == whole.isWater(j));
+            REQUIRE(part.waterDepthAt(i) == whole.waterDepthAt(j));
+        }
+    }
+}
+
+TEST_CASE("Границы фрагмента проверяются до замены данных, дальние клетки остаются различимы") {
+    constexpr auto range = limits::cellCoordinate;
+    CHECK(cellCenterMeters(range.max) > std::numeric_limits<int32_t>::max());
+    CHECK(cellCenterMeters(range.min) < std::numeric_limits<int32_t>::min());
+    GenerationRequest request{{.width = 32, .height = 35, .terrain = {1024, 512, 160}}, 42,
+                              {range.max - 31, range.min}};
+    Terrain tile;
+    REQUIRE_FALSE(generateTerrainRegion(request, tile));
+    REQUIRE(tile.samples.size() == 32 * 35);
+    CHECK(tile.samples[0] != tile.samples[1]);
+    CHECK(tile.samples[0] != tile.samples[32]);
+    const auto before = tile;
+    SUBCASE("Последняя клетка за границей") { ++request.origin.x; }
+    SUBCASE("Первая клетка за границей") { --request.origin.y; }
+    SUBCASE("Координата вызвала бы переполнение") { request.origin.y = std::numeric_limits<int32_t>::max(); }
+    SUBCASE("Проверяется и сам запрос") { request.spec.terrain.erosionScale = 0; }
+    const auto error = generateTerrainRegion(request, tile);
+    REQUIRE(error);
+    const auto result = generateWorld(request);
+    REQUIRE(std::holds_alternative<InputError>(result));
+    CHECK(error->field == std::get<InputError>(result).field);
+    CHECK(tile.samples == before.samples);
+    CHECK(tile.elevation == before.elevation);
+}
+
+TEST_CASE("Одновременная генерация фрагментов и правка сплайнов совпадают с независимым расчётом") {
+    std::array<GenerationRequest, 4> requests{};
+    std::array<Terrain, 4> tiles;
+    std::array<std::future<std::optional<InputError>>, 4> jobs;
+    for (int i = 0; i < 4; ++i) {
+        auto& request = requests[i];
+        request.seed = 42 + i;
+        request.spec.width = 93 + i;
+        request.origin = {-400 + i * 95, i * 17};
+        jobs[i] = std::async(std::launch::async, [&, i] {
+            return generateTerrainRegion(requests[i], tiles[i]);
+        });
+    }
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE_FALSE(jobs[i].get());
+        auto& request = requests[i];
+        auto& splines = request.spec.terrain.splines;
+        splines.setHeight(5, 2, 2, .91f);
+        applyTerrainSplines(tiles[i], splines);
+        const auto world = generatedWorld(request.spec, request.seed, request.origin);
+        CHECK(tiles[i].samples == world.terrain.samples);
+        CHECK(tiles[i].elevation == world.terrain.elevation);
+    }
+}
+
+TEST_CASE("Исключение из диапазона передаётся после общей работы и не мешает следующему запуску") {
+    std::array<int, 4099> visits{};
+    const auto run = [&](std::size_t failAt) {
+        forCellRanges(visits.size(), [&](std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i) { ++visits[i]; }
+            if (begin <= failAt && failAt < end) { throw std::runtime_error("test"); }
+        });
+    };
+    CHECK_THROWS_AS(run(0), std::runtime_error);
+    CHECK_THROWS_AS(run(visits.size() - 1), std::runtime_error);
+    CHECK_NOTHROW(run(visits.size()));
+    CHECK(std::ranges::all_of(visits, [](int n) { return n == 3; }));
 }
 
 } // namespace genesis

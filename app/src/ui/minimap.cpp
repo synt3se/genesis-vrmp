@@ -6,8 +6,9 @@
 
 namespace genesis {
 
-bool minimapSection(Camera& camera, const SDL_FRect& viewport, SDL_Texture* texture) {
-    if (!ImGui::CollapsingHeader("Мини-карта", ImGuiTreeNodeFlags_DefaultOpen)) { return false; }
+bool minimapSection(Camera& camera, const SDL_FRect& viewport, SDL_Texture* texture, bool scrolling) {
+    const char* title = scrolling ? "Стартовая область" : "Мини-карта";
+    if (!ImGui::CollapsingHeader(title, ImGuiTreeNodeFlags_DefaultOpen)) { return false; }
 
     const int width = texture->w, height = texture->h;
     const float available = ImGui::GetContentRegionAvail().x;
@@ -24,7 +25,7 @@ bool minimapSection(Camera& camera, const SDL_FRect& viewport, SDL_Texture* text
         const ImVec2 mouse = ImGui::GetMousePos();
         camera.x = (mouse.x - lo.x) / unit - (viewport.x + viewport.w / 2) / camera.zoom;
         camera.y = (mouse.y - lo.y) / unit - (viewport.y + viewport.h / 2) / camera.zoom;
-        clampToMap(camera, width, height, viewport);
+        if (!scrolling) { clampToMap(camera, width, height, viewport); }
     }
     if (!moving && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
         ImGui::SetTooltip("Щёлкни или перетащи рамку, чтобы переместить обзор");
@@ -38,8 +39,10 @@ bool minimapSection(Camera& camera, const SDL_FRect& viewport, SDL_Texture* text
     const auto worldMax = screenToWorld(camera, {viewport.x + viewport.w, viewport.y + viewport.h});
     const ImVec2 a{std::max(lo.x, lo.x + worldMin.x * unit), std::max(lo.y, lo.y + worldMin.y * unit)};
     const ImVec2 b{std::min(hi.x, lo.x + worldMax.x * unit), std::min(hi.y, lo.y + worldMax.y * unit)};
-    draw.AddRect(a, b, IM_COL32(38, 34, 30, 255), 0.0f, 3.0f);
-    draw.AddRect(a, b, IM_COL32(255, 246, 220, 255));
+    if (a.x < b.x && a.y < b.y) {
+        draw.AddRect(a, b, IM_COL32(38, 34, 30, 255), 0.0f, 3.0f);
+        draw.AddRect(a, b, IM_COL32(255, 246, 220, 255));
+    }
     draw.PopClipRect();
     return moving;
 }

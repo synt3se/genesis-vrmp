@@ -27,6 +27,8 @@ struct Range {
 };
 
 inline constexpr Range<int32_t> side{32, 256};
+// Координата решётки OpenSimplex2 даже на четвёртой октаве P&V помещается в int32_t.
+inline constexpr Range<int32_t> cellCoordinate{-(1 << 30), (1 << 30) - 1};
 inline constexpr Range<float> continentalnessScale{1024.f, 8192.f};
 inline constexpr Range<float> erosionScale{512.f, 4096.f};
 inline constexpr Range<float> peaksValleysScale{160.f, 2048.f};

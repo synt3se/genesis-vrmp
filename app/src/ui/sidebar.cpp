@@ -95,7 +95,7 @@ void viewSection(MapDisplay& display, const TerrainSplines* splines) {
     if (display.threeD) {
         ImGui::TextDisabled("ЛКМ: поворот, ПКМ: сдвиг");
     } else {
-        ImGui::TextDisabled("ПКМ: сдвиг");
+        ImGui::TextDisabled("%s", splines ? "ПКМ: свободный сдвиг по миру" : "ПКМ: сдвиг");
     }
     ImGui::TextDisabled("Колесо: зум, Home: центр");
 }
