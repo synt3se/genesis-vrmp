@@ -21,7 +21,8 @@ bool terrainControls(TerrainSettings& t) {
     ImGui::TextUnformatted("Масштабы шума");
     ImGui::PushItemWidth(-ImGui::CalcTextSize("пики и долины   ").x);
     bool changed = slider("материки", t.continentalnessScale, limits::continentalnessScale);
-    ImGui::SetItemTooltip("Континентальность задаёт берег и ограничивает рост гор у моря.");
+    ImGui::SetItemTooltip("Чем меньше масштаб, тем чаще встречаются отдельные озёра.\n"
+                          "Площадь воды регулируется узлом «Берег» в редакторе сплайнов.");
     changed |= slider("эрозия", t.erosionScale, limits::erosionScale);
     ImGui::SetItemTooltip("Размер областей с разной прочностью грунта.");
     changed |= slider("пики и долины", t.peaksValleysScale, limits::peaksValleysScale);

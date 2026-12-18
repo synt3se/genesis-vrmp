@@ -16,7 +16,7 @@ TEST_CASE("На берегу даже прочный грунт и пик P&V н
             CHECK(terrainHeight({offshore, erosion, pv}) <= kCoastHeight);
             CHECK(terrainHeight({kCoastContinentalness, erosion, pv}) == kCoastHeight);
             CHECK(terrainHeight({inland, erosion, pv}) > kCoastHeight);
-            CHECK(terrainHeight({.08f, erosion, pv}) <= .38f);
+            CHECK(terrainHeight({.10f, erosion, pv}) <= .325f);
         }
     }
 }
@@ -40,17 +40,55 @@ TEST_CASE("Изменённые координаты узлов задают п�
     const TerrainSample point{.5f, .2f, .125f};
     CHECK(terrainHeight(point, s) == .93f);
     CHECK(terrainHeight(point) != .93f);
-    CHECK(terrainHeight({.5f, .2f, .32f}, s) == .508f);
-    CHECK(terrainHeight({.5f, .42f, .125f}, s) == .375f);
+    CHECK(terrainHeight({.5f, .2f, .32f}, s) == s.heights[5][2][3]);
+    CHECK(terrainHeight({.5f, .42f, .125f}, s) == s.heights[5][3][2]);
 }
 
 TEST_CASE("Внутри трёх интервалов высота интерполируется по восьми соседним узлам") {
-    // C проходит четверть от .08 до .40, E — половину от -.30 до .05,
-    // P&V — три четверти от -.08 до .32. Кубические веса равны 5/32, 1/2 и 27/32.
-    const double coast = ((5 * .340 + 27 * .359) + (5 * .337 + 27 * .352)) / 64;
-    const double hills = ((5 * .466 + 27 * .657) + (5 * .413 + 27 * .508)) / 64;
-    const double expected = (27 * coast + 5 * hills) / 32;
-    CHECK(terrainHeight({.16f, -.125f, .22f}) == doctest::Approx(expected).epsilon(1e-6));
+    const TerrainSplines s;
+    const TerrainSample point{
+        std::lerp(s.continentalness[4], s.continentalness[5], .25f),
+        std::lerp(s.erosion[1], s.erosion[2], .50f),
+        std::lerp(s.peaksValleys[2], s.peaksValleys[3], .75f),
+    };
+    // Кубические веса при 1/4, 1/2 и 3/4 длины интервала равны 5/32, 1/2 и 27/32.
+    const auto section = [](const TerrainSplines::Section& h) {
+        return (5. * (h[1][2] + h[2][2]) + 27. * (h[1][3] + h[2][3])) / 64;
+    };
+    const double expected = (27 * section(s.heights[4]) + 5 * section(s.heights[5])) / 32;
+    CHECK(terrainHeight(point, s) == doctest::Approx(expected).epsilon(1e-6));
+}
+
+TEST_CASE("На типичных картах вода занимает около 18%, а отступившее море оставляет равнину") {
+    // Проверяем среднее по нескольким картам. У каждого seed своя доля суши и воды.
+    constexpr int maps = 32;
+    constexpr float previousCoast = -.18f;
+    int total = 0, water = 0, ocean = 0, withLakes = 0, highlands = 0;
+    float highestNewLand = 0.f;
+    for (int seed = 0; seed < maps; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        total += world.size.area();
+        int lakeCells = 0;
+        for (int32_t i = 0; i < world.size.area(); ++i) {
+            water += world.isWater(i);
+            ocean += world.isOcean(i);
+            lakeCells += world.water.at(i) == WaterKind::Lake;
+            const float h = world.terrain.elevation[i];
+            highlands += h >= .60f;
+            if (!world.isWater(i) && world.terrain.samples[i].continentalness <= previousCoast) {
+                highestNewLand = std::max(highestNewLand, h);
+            }
+        }
+        withLakes += lakeCells >= 10;
+    }
+    CHECK(water > .16 * total);
+    CHECK(water < .20 * total);
+    CHECK(ocean < .17 * total);
+    CHECK(withLakes >= maps / 4);
+    CHECK(highestNewLand > kCoastHeight);
+    CHECK(highestNewLand <= kCoastHeight + .012f);
+    CHECK(highlands > .05 * total);
+    CHECK(highlands < .09 * total);
 }
 
 TEST_CASE("Даже при малом масштабе материков береговые клетки остаются равниной") {
@@ -65,7 +103,7 @@ TEST_CASE("Даже при малом масштабе материков бер
             if (world.isWater(cell)) { continue; }
             for (const auto neighbor : neighbors8(world.size, cell)) {
                 if (neighbor >= 0 && world.isOcean(neighbor)) {
-                    REQUIRE(world.terrain.elevation[cell] <= .38f);
+                    REQUIRE(world.terrain.elevation[cell] <= .325f);
                     ++coastalCells;
                     break;
                 }
@@ -78,7 +116,7 @@ TEST_CASE("Даже при малом масштабе материков бер
 TEST_CASE("Высота не убывает с ростом C и P&V и не растёт с усилением эрозии") {
     constexpr float tolerance = 1e-6f;
     float previousC = -1.f;
-    for (float c : {-1.f, -.5f, kCoastContinentalness, .05f, .08f, .29f, .40f, .63f, .75f, .95f, 1.f}) {
+    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .10f, .29f, .40f, .65f, .95f, 1.f}) {
         CAPTURE(c);
         for (int i = 0; i <= 40; ++i) {
             const float e = i / 20.f - 1.f;

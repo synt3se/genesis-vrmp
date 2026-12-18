@@ -38,7 +38,10 @@ meson test -C build
 Run `build/genesis --seed 42` to generate terrain. Press Space to increment the seed.
 
 Each cell covers 16 × 16 m. Under **Рельеф**, adjust the scale of each noise field in meters.
-By default, the continentalness spline places the coast at C = −0.18 and height 0.30.
+The default coast is at C = −0.415 and height 0.30. Broad plains extend inland to
+C = 0.10. On 100 × 100 maps with seeds 0 through 1023, water covers 18.2% on average.
+Each seed has its own shoreline. For more small lakes, lower **материки** from
+1536 m to 1024 m. This changes the layout of the continents.
 Increase **сдвиг эрозии** to lower the peaks while keeping the shoreline fixed.
 
 Toggle **3D** at the top of the sidebar. Both views share the same height field and
@@ -77,6 +80,9 @@ Selecting a different E displays a different height profile at the same C coordi
   The dashed line marks the water surface. The ocean floor and shore each use a single
   height per continentalness knot across all erosion and P&V values. To change one of
   these heights, use the C graph or the **Высота H** field.
+- To widen the plains, move the first land knot (C = 0.10) to the right while keeping
+  its height steady. To bring mountain peaks closer to the plains, move the next
+  knot (C = 0.40) to the left. Moving a knot horizontally affects all profiles.
 
 The map updates live. Use Ctrl+Z and Ctrl+Y to undo and redo, or **Сбросить** to restore
 the default curves. Edits survive seed changes and closing the editor for the current

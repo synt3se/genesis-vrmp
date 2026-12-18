@@ -134,8 +134,14 @@ void pointTooltip(const TerrainSplines& splines, Axis axis, SplineCursor point) 
     if (point.canDragHeight(axis)) {
         const bool coast = axis == Axis::Continentalness && i == splines.coastIndex;
         const auto [low, high] = point.heightRange(splines);
-        ImGui::SetTooltip("%s%s %+.3f    H %.3f\nВысота от %.3f до %.3f",
-                          coast ? "Берег    " : "", name, x, h, low, high);
+        const char* hint = "";
+        if (coast) {
+            hint = "\nСдвиг влево уменьшает площадь воды, вправо — увеличивает.";
+        } else if (axis == Axis::Continentalness && i == splines.coastIndex + 1) {
+            hint = "\nСдвиньте узел вправо, чтобы расширить прибрежную равнину.";
+        }
+        ImGui::SetTooltip("%s%s %+.3f    H %.3f\nВысота от %.3f до %.3f%s",
+                          coast ? "Берег    " : "", name, x, h, low, high, hint);
     } else {
         ImGui::SetTooltip("%s %+.3f    H %.3f\nВысота дна и берега задаётся на графике C.", name, x, h);
     }
@@ -312,7 +318,7 @@ bool SplineEditor::draw(TerrainSplines& splines) {
         }
         ImGui::EndChild();
         if (ImGui::Button("Берег")) { cursor_.c = splines.coastIndex; }
-        ImGui::SetItemTooltip("Выбрать береговой узел континентальности.");
+        ImGui::SetItemTooltip("Выберите берег и уменьшите C, чтобы сократить площадь воды.");
         ImGui::SameLine();
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kSea), "C %+.3f   H %.3f",
                            splines.coastContinentalness(), splines.coastHeight());
