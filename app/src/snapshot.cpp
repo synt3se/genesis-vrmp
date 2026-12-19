@@ -68,7 +68,7 @@ bool readSnapshot(std::istream& in, Snapshot& target) {
             return false;
         }
         // В формате v2 метки 0 и 1 обозначают море и озеро, остальные — сушу.
-        map.water[i] = surface == 0 ? WaterKind::Ocean : surface == 1 ? WaterKind::Lake : WaterKind::Dry;
+        map.water[i] = surface == 0 ? WaterKind::Sea : surface == 1 ? WaterKind::Lake : WaterKind::Dry;
     }
     if (!section(in, "rivers", cells, count)) { return false; }
     // Проверяем оставшуюся секцию старого формата, не загружая её в модель.

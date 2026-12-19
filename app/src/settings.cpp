@@ -19,7 +19,7 @@ constexpr std::array<std::string_view, 6> kLayers{
     "terrain", "elevation", "water", "continentalness", "erosion", "peaksValleys"
 };
 constexpr std::array<std::string_view, 3> kModes{"normal", "temperature", "humidity"};
-constexpr std::string_view kVersion = "2";
+constexpr std::string_view kVersion = "3";
 
 constexpr const auto& names(MapLayer) { return kLayers; }
 constexpr const auto& names(MapMode) { return kModes; }
@@ -33,6 +33,9 @@ std::optional<InputError> validate(const Settings& settings) {
     if (static_cast<std::size_t>(display.mode2D) >= kModes.size()) {
         return InputError{"mode2D", "Неизвестный режим 2D-карты."};
     }
+    if (!limits::Range<float>{0.f, 1.f}.contains(display.climateOpacity)) {
+        return InputError{"climateOpacity", "Непрозрачность климатического слоя должна быть от 0 до 1."};
+    }
     if (!limits::Range<float>{0.f, 80.f}.contains(display.style.reliefExaggeration)) {
         return InputError{"reliefExaggeration", "Масштаб Z должен быть от 0 до 80."};
     }
@@ -42,7 +45,7 @@ std::optional<InputError> validate(const Settings& settings) {
     return {};
 }
 
-// В версии 1 нет полей климата и режима 2D. Для них остаются начальные значения Settings.
+// Для полей, которых нет в старых версиях, остаются начальные значения Settings.
 void fields(auto& settings, std::string_view version, auto field) {
     auto row = [&](std::string_view name, auto& values) {
         std::apply([&](auto&... v) { field(name, v...); }, values);
@@ -71,6 +74,7 @@ void fields(auto& settings, std::string_view version, auto field) {
     auto& d = settings.display;
     field("layer", d.layer);
     if (version != "1") { field("mode2D", d.mode2D); }
+    if (version != "1" && version != "2") { field("climateOpacity", d.climateOpacity); }
     field("threeD", d.threeD);
     field("wireframe", d.wireframe);
     field("reliefExaggeration", d.style.reliefExaggeration);
@@ -124,8 +128,8 @@ std::optional<InputError> readSettings(std::istream& in, Settings& target) {
     data.imbue(std::locale::classic());
     std::string version;
     if (!in || !tag(data, "GENESIS_SETTINGS") || !(data >> std::setw(64) >> version) ||
-        (version != "1" && version != kVersion)) {
-        return InputError{"settings", "Ожидается файл настроек GENESIS_SETTINGS версии 1 или 2."};
+        (version != "1" && version != "2" && version != kVersion)) {
+        return InputError{"settings", "Ожидается файл настроек GENESIS_SETTINGS версии 1, 2 или 3."};
     }
     Settings candidate;
     std::optional<InputError> error;

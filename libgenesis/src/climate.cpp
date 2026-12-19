@@ -18,10 +18,13 @@ Climate World::climateAt(int32_t cell) const {
 
 Biome World::biomeAt(int32_t cell) const {
     switch (water.at(cell)) {
-    case WaterKind::Ocean: return Biome::Ocean;
+    case WaterKind::Sea: return Biome::Sea;
     case WaterKind::Lake: return Biome::Lake;
     case WaterKind::Dry: break;
     }
+
+    // Верхняя часть рельефа остаётся горной при любом климате.
+    if (terrain.elevation[cell] >= .60f) { return Biome::Mountain; }
 
     const auto [temperature, humidity] = climateAt(cell);
     const float altitude = terrain.elevation[cell] - *water.level();
@@ -36,6 +39,14 @@ Biome World::biomeAt(int32_t cell) const {
     if (temperature <= 5.f) { return Biome::Taiga; }
     if (temperature >= 18.f && humidity < .32f) { return Biome::Desert; }
     return humidity >= .55f ? Biome::Forest : Biome::Meadow;
+}
+
+bool World::hasSnow(int32_t cell) const {
+    if (terrain.elevation[cell] < .70f || biomeAt(cell) != Biome::Mountain) { return false; }
+    // Чем холоднее вершина, тем меньше влаги требуется для сохранения снега.
+    const auto [temperature, humidity] = climateAt(cell);
+    const float minimumHumidity = std::max(.10f, .45f + .08f * (temperature + 2.f));
+    return temperature <= -2.f && humidity >= minimumHumidity;
 }
 
 } // namespace genesis

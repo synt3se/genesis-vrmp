@@ -85,7 +85,7 @@ TEST_CASE("Профиль по умолчанию сохраняет водоё�
     // Проверяем среднее по нескольким картам. У каждого seed своя доля суши и воды.
     constexpr int maps = 32;
     constexpr float previousCoast = -.18f;
-    int total = 0, water = 0, ocean = 0, withLakes = 0, highlands = 0;
+    int total = 0, water = 0, sea = 0, withLakes = 0, highlands = 0;
     int hills = 0, landEdges = 0, steepEdges = 0;
     float highestNewLand = 0.f;
     for (int seed = 0; seed < maps; ++seed) {
@@ -94,7 +94,7 @@ TEST_CASE("Профиль по умолчанию сохраняет водоё�
         int lakeCells = 0;
         for (int32_t i = 0; i < world.size.area(); ++i) {
             water += world.isWater(i);
-            ocean += world.isOcean(i);
+            sea += world.isSea(i);
             lakeCells += world.water.at(i) == WaterKind::Lake;
             if (world.isWater(i)) { continue; }
             const float h = world.terrain.elevation[i];
@@ -114,7 +114,7 @@ TEST_CASE("Профиль по умолчанию сохраняет водоё�
     }
     CHECK(water > .16 * total);
     CHECK(water < .20 * total);
-    CHECK(ocean < .17 * total);
+    CHECK(sea < .17 * total);
     CHECK(withLakes >= maps / 4);
     CHECK(highestNewLand > kCoastHeight);
     CHECK(highestNewLand <= kCoastHeight + .012f);
@@ -167,7 +167,7 @@ TEST_CASE("Даже при малом масштабе материков бер
         for (int32_t cell = 0; cell < world.size.area(); ++cell) {
             if (world.isWater(cell)) { continue; }
             for (const auto neighbor : neighbors8(world.size, cell)) {
-                if (neighbor >= 0 && world.isOcean(neighbor)) {
+                if (neighbor >= 0 && world.isSea(neighbor)) {
                     REQUIRE(world.terrain.elevation[cell] <= .325f);
                     ++coastalCells;
                     break;

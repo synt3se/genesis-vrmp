@@ -97,9 +97,12 @@ On generated 2D maps, use the radio buttons at the top of the sidebar.
 | **Температура** | Air temperature from −20 to +40 °C, blue to red |
 | **Влажность** | Humidity from 0 to 100%, brown to blue |
 
-Heatmaps use the same scales everywhere, including over water. Switching modes
-keeps the camera and reuses the noise samples. Switching to 3D shows the selected
-terrain layer and returning to 2D restores the last mode.
+Temperature and humidity tint the regular shaded map, including the water.
+Use **Наложение** to adjust the tint from 0% (regular map) to 100% (climate
+colors only). The two filters share one setting, initially 55%. The color scale
+shows the unblended values. Hover over a cell for its numeric reading.
+Switching modes keeps the camera and reuses the noise samples. Switching to 3D
+shows the selected terrain layer and returning to 2D restores the last filter.
 
 Under **Рельеф**, **температура** (2048 m) and **влажность** (1280 m) set the size
 of warm or cold regions and wet or dry regions independently. Larger scales spread
@@ -111,13 +114,20 @@ Both are procedural values. The first matching rule determines the biome.
 
 | Biome | Rule |
 | --- | --- |
-| Ocean or lake | Use the water classification for the current view |
+| Sea or lake | Use the water classification for the current view |
+| Mountain | Dry land at normalized elevation 0.60 or higher |
 | Swamp | At most 0.012 above water, warmer than 5 °C and at least 76% humidity |
 | Beach | At most 0.010 above water with water in one of the eight adjacent cells |
 | Taiga | 5 °C or colder |
 | Desert | At least 18 °C and below 32% humidity |
 | Forest | At least 55% humidity |
 | Meadow | Remaining dry land |
+
+Mountains appear as exposed rock in both views. A peak at elevation 0.70 or
+higher can carry a snow cap when the air is at or below −2 °C. The minimum
+humidity for snow starts at 45% at −2 °C and falls by eight percentage points
+per degree of cooling, down to 10%. The inspector lists **Горы** and shows **Снежная шапка** separately
+when snow is present. These rules leave the terrain heights unchanged.
 
 ### Editing terrain splines
 
@@ -131,7 +141,7 @@ Selecting a different E displays a different height profile at the same C coordi
 - Drag horizontally to move that knot across all profiles on its axis. The endpoints stay at −1 and +1.
 - Enter exact coordinates or a height in the fields above the graphs. Press Enter to apply.
 - Click **Берег** to select the coastline. Moving it left reduces water coverage.
-  The dashed line marks the water surface. The ocean floor and shore each use a single
+  The dashed line marks the water surface. The sea floor and shore each use a single
   height per continentalness knot across all erosion and P&V values. To change one of
   these heights, use the C graph or the **Высота H** field.
 - To widen the coastal plain, move the first land knot (C = 0.18) to the right.
@@ -154,9 +164,10 @@ Press Enter to confirm or Escape to cancel. To try the import, open
 [`assets/demo/terrain-settings.txt`](assets/demo/terrain-settings.txt) for the default
 terrain with seed 42.
 
-The `GENESIS_SETTINGS 2` text format stores the seed, grid dimensions, five noise
+The `GENESIS_SETTINGS 3` text format stores the seed, grid dimensions, five noise
 scales, erosion bias, every spline knot and height, and the layer, 3D, wireframe,
-2D mode, vertical scale and lighting controls. In `heights`, each group of five rows belongs
+2D mode, climate overlay opacity, vertical scale and lighting controls.
+In `heights`, each group of five rows belongs
 to one continentalness knot. Rows run in erosion order and columns in P&V order.
 The coast knot determines the water surface. Camera position, selection and undo
 history stay local to the session.
@@ -164,8 +175,8 @@ history stay local to the session.
 Import validates the entire file before updating the map and any open spline editor.
 If validation fails, the dialog reports the affected field and the current map stays
 unchanged. Settings are available only for generated maps. Use `--map` for v2 snapshots.
-Version 1 presets retain their saved dimensions, terrain noise scales and splines.
-They load with default climate scales and normal 2D mode. Use
+Versions 1 and 2 load with 55% climate opacity. Version 1 presets also use
+the default climate scales and normal 2D mode. Use
 **Сбросить настройки** in the main window to try the new defaults with the same seed.
 
 ### Scrolling and caching
@@ -185,8 +196,8 @@ in the cache. You can keep panning at every zoom level.
 
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
   `terrain.cpp` samples five noise fields and applies the height splines to the first
-  three. A spline edit reuses all samples. `water_bodies.cpp` classifies oceans and
-  lakes. `climate.cpp` derives `World::climateAt` and `World::biomeAt` from the cached
+  three. A spline edit reuses all samples. `water_bodies.cpp` classifies seas and
+  lakes. `climate.cpp` derives `World::climateAt`, `World::biomeAt` and `World::hasSnow` from the cached
   samples, current elevation and water classification.
 - `GenerationRequest::origin` gives the signed world coordinates of the first
   cell. Array indices stay local. `app/src/terrain_cache.cpp` combines tiles

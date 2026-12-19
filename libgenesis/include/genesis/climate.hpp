@@ -15,6 +15,6 @@ struct Climate {
     bool operator==(const Climate&) const = default;
 };
 
-enum class Biome : uint8_t { Lake, Ocean, Meadow, Forest, Beach, Swamp, Desert, Taiga };
+enum class Biome : uint8_t { Lake, Sea, Meadow, Forest, Beach, Swamp, Desert, Taiga, Mountain };
 
 } // namespace genesis

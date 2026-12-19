@@ -37,8 +37,10 @@ TEST_CASE("Изменения сплайнов используют шумы, с
     REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
     REQUIRE(cache.size() == 2);
     const auto original = world.terrain;
-    const auto originalColors = paintMap(VisualMap{world}, {.mode2D = MapMode::Temperature});
-    const auto originalHumidity = paintMap(VisualMap{world}, {.mode2D = MapMode::Humidity});
+    const MapDisplay temperature{.mode2D = MapMode::Temperature, .climateOpacity = 1.f};
+    const MapDisplay humidity{.mode2D = MapMode::Humidity, .climateOpacity = 1.f};
+    const auto originalColors = paintMap(VisualMap{world}, temperature);
+    const auto originalHumidity = paintMap(VisualMap{world}, humidity);
     CHECK_FALSE(cache.configure(42, settings));
     settings.splines.setHeight(3, 0, 0, .28f);
     CHECK(cache.configure(42, settings));
@@ -48,8 +50,8 @@ TEST_CASE("Изменения сплайнов используют шумы, с
     CHECK(world.terrain.samples == original.samples);
     CHECK(world.terrain.elevation != original.elevation);
     CHECK(world.water.level() == .28f);
-    CHECK(paintMap(VisualMap{world}, {.mode2D = MapMode::Temperature}).pixels != originalColors.pixels);
-    CHECK(paintMap(VisualMap{world}, {.mode2D = MapMode::Humidity}).pixels == originalHumidity.pixels);
+    CHECK(paintMap(VisualMap{world}, temperature).pixels != originalColors.pixels);
+    CHECK(paintMap(VisualMap{world}, humidity).pixels == originalHumidity.pixels);
 
     CHECK(cache.configure(43, settings));
     CHECK(cache.size() == 0);
@@ -95,11 +97,10 @@ TEST_CASE("Кэш сохраняет климат при прокрутке и �
     const auto generated = cache.generatedTiles();
     REQUIRE(cache.assemble({-53, -25}, {80, 80}, second));
     CHECK(cache.generatedTiles() == generated);
-    for (auto mode : {MapMode::Temperature, MapMode::Humidity}) {
-        MapDisplay display{.mode2D = mode};
-        const auto crop = paintMap(VisualMap{first}, display, {8, 8, 80, 80});
-        REQUIRE(crop.valid());
-        CHECK(crop.pixels == paintMap(VisualMap{second}, display).pixels);
+    for (int i = 0; i < second.size.area(); ++i) {
+        const int x = cellX(i, second.size.width) + 8;
+        const int y = cellY(i, second.size.width) + 8;
+        REQUIRE(first.climateAt(idx(x, y, first.size.width)) == second.climateAt(i));
     }
     SUBCASE("Температура") { settings.temperatureScale = 1024.f; }
     SUBCASE("Влажность") { settings.humidityScale = 512.f; }
@@ -114,12 +115,14 @@ TEST_CASE("Сдвиг окна сохраняет подсветку и тип �
     TerrainCache cache;
     cache.configure(43, {});
     World a, b;
-    constexpr int pad = kOceanSpan;
+    constexpr int pad = kSeaSpan;
     REQUIRE(cache.assemble({-pad, -pad}, {128 + 2 * pad, 128 + 2 * pad}, a));
     REQUIRE(cache.assemble({32 - pad, 19 - pad}, {128 + 2 * pad, 128 + 2 * pad}, b));
-    for (auto layer : {MapLayer::Terrain, MapLayer::Water, MapLayer::Elevation,
-                       MapLayer::Continentalness, MapLayer::Erosion, MapLayer::PeaksValleys}) {
-        const MapDisplay display{.layer = layer, .style = {.reliefExaggeration = 80.f}};
+    for (auto display : {MapDisplay{}, MapDisplay{.layer = MapLayer::Water}, MapDisplay{.layer = MapLayer::Elevation},
+                         MapDisplay{.layer = MapLayer::Continentalness}, MapDisplay{.layer = MapLayer::Erosion},
+                         MapDisplay{.layer = MapLayer::PeaksValleys}, MapDisplay{.mode2D = MapMode::Temperature},
+                         MapDisplay{.mode2D = MapMode::Humidity}}) {
+        display.style.reliefExaggeration = 80.f;
         const MapRegion crop{pad, pad, 128, 128};
         const auto first = paintMap(VisualMap{a}, display, crop);
         const auto second = paintMap(VisualMap{b}, display, crop);

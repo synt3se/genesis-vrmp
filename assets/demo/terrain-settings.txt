@@ -1,4 +1,4 @@
-GENESIS_SETTINGS 2
+GENESIS_SETTINGS 3
 seed 42
 width 128
 height 128
@@ -54,6 +54,7 @@ heights
 0.312 0.313 0.314 0.315 0.316
 layer terrain
 mode2D normal
+climateOpacity 0.55
 threeD 0
 wireframe 0
 reliefExaggeration 30

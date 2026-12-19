@@ -45,7 +45,7 @@ TEST_CASE("Высота охлаждает сушу, глубина не мен�
     CHECK(world.climateAt(3).temperature == doctest::Approx(7.6f));
     CHECK(world.climateAt(2).humidity == .5f);
     CHECK(world.biomeAt(2) == Biome::Meadow);
-    CHECK(world.biomeAt(4) == Biome::Taiga);
+    CHECK(world.biomeAt(4) == Biome::Mountain);
     world.terrain.samples[4] = {.temperatureNoise = -1.f, .humidityNoise = -1.f};
     world.terrain.samples[0] = {.temperatureNoise = 1.f, .humidityNoise = 1.f};
     CHECK(world.climateAt(4) == Climate{Climate::minTemperature, 0.f});
@@ -65,7 +65,7 @@ TEST_CASE("Водоёмы определяют биом воды, пляж тр�
     for (int i : {0, 12, 4, 16}) { world.terrain.samples[i].humidityNoise = .9f; }
     world.terrain.samples[3] = {.temperatureNoise = .5f, .humidityNoise = -.6f};
     world.terrain.samples[17] = {.temperatureNoise = -.6f};
-    CHECK(world.biomeAt(0) == Biome::Ocean);
+    CHECK(world.biomeAt(0) == Biome::Sea);
     CHECK(world.biomeAt(12) == Biome::Lake);
     CHECK(world.biomeAt(1) == Biome::Beach);
     CHECK(world.biomeAt(6) == Biome::Beach);
@@ -77,18 +77,63 @@ TEST_CASE("Водоёмы определяют биом воды, пляж тр�
     CHECK(world.biomeAt(17) == Biome::Taiga);
 }
 
-TEST_CASE("В генерации встречаются все восемь биомов, а вода всегда совпадает с классификацией") {
-    std::array<int, 8> counts{};
+TEST_CASE("Снежная шапка зависит от высоты, температуры и влажности, сохраняя биом гор") {
+    World world;
+    world.size = {7, 1};
+    world.terrain.elevation = {.59f, .60f, .69f, .70f, .80f, .80f, .80f};
+    world.terrain.samples.assign(7, {.temperatureNoise = -.8f, .humidityNoise = .5f});
+    world.terrain.samples[4].temperatureNoise = .9f;
+    world.terrain.samples[5].humidityNoise = -1.f;
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    CHECK(world.biomeAt(0) == Biome::Taiga);
+    for (int i = 1; i < world.size.area(); ++i) {
+        CHECK(world.biomeAt(i) == Biome::Mountain);
+    }
+    for (int i = 0; i < world.size.area(); ++i) {
+        CHECK(world.hasSnow(i) == (i == 3 || i == 6));
+    }
+
+    TerrainSplines highSea;
+    highSea.setHeight(TerrainSplines::coastIndex, 0, 0, .85f);
+    world.water = WaterBodies(world.size, world.terrain.elevation, highSea);
+    CHECK(world.biomeAt(6) == Biome::Sea);
+    CHECK_FALSE(world.hasSnow(6));
+}
+
+TEST_CASE("На более холодной вершине снег сохраняется при меньшей влажности") {
+    World world;
+    world.size = {3, 1};
+    world.terrain.elevation.assign(3, .80f);
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    world.terrain.samples = {
+        {.humidityNoise = -.4f},                           // −2 °C, 26 %
+        {.temperatureNoise = -.2f, .humidityNoise = -.4f}, // −7,2 °C, 26 %
+        {.temperatureNoise = -.2f, .humidityNoise = -.7f}  // −7,2 °C, 8 %
+    };
+    CHECK_FALSE(world.hasSnow(0));
+    CHECK(world.hasSnow(1));
+    CHECK_FALSE(world.hasSnow(2));
+}
+
+TEST_CASE("В генерации встречаются все девять биомов и горы с разным снежным покровом") {
+    std::array<int, 9> counts{};
+    int snowy = 0;
     for (int seed = 0; seed < 8; ++seed) {
         const auto world = generatedWorld({}, seed);
         for (int i = 0; i < world.size.area(); ++i) {
             const auto biome = world.biomeAt(i);
             ++counts.at(static_cast<std::size_t>(biome));
-            REQUIRE((biome == Biome::Ocean) == world.isOcean(i));
+            REQUIRE((biome == Biome::Sea) == world.isSea(i));
             REQUIRE((biome == Biome::Lake) == (world.water.at(i) == WaterKind::Lake));
+            if (world.hasSnow(i)) {
+                REQUIRE(biome == Biome::Mountain);
+                ++snowy;
+            }
         }
     }
     for (int count : counts) { CHECK(count > 0); }
+    CHECK(snowy > 0);
+    CHECK(snowy < counts[static_cast<std::size_t>(Biome::Mountain)]);
 }
 
 } // namespace genesis

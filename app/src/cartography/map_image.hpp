@@ -11,6 +11,7 @@ namespace genesis {
 struct VisualMap;
 
 // Карта и легенда используют одну палитру. Позиция на шкале от 0 до 1.
+inline constexpr Pixel kSnowColor{234, 243, 252, 255};
 [[nodiscard]] Pixel biomeColor(Biome biome);
 [[nodiscard]] Pixel heatmapColor(MapMode mode, float fraction);
 

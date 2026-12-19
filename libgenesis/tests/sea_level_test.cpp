@@ -16,8 +16,8 @@ TEST_CASE("Порог воды задаёт береговой узел спла
     const float heights[] = {lower, kCoastHeight, higher};
     const WaterBodies water({3, 1}, heights);
     REQUIRE(water.level() == kCoastHeight);
-    CHECK(water.at(0) == WaterKind::Ocean);
-    CHECK(water.at(1) == WaterKind::Ocean);
+    CHECK(water.at(0) == WaterKind::Sea);
+    CHECK(water.at(1) == WaterKind::Sea);
     CHECK(water.at(2) == WaterKind::Dry);
 }
 
@@ -31,7 +31,7 @@ TEST_CASE("Уровень моря одинаков на полностью су
     REQUIRE(wet.level() == kCoastHeight);
     for (int32_t cell = 0; cell < size.area(); ++cell) {
         CHECK(dry.at(cell) == WaterKind::Dry);
-        CHECK(wet.at(cell) == WaterKind::Ocean);
+        CHECK(wet.at(cell) == WaterKind::Sea);
     }
 }
 
@@ -44,15 +44,15 @@ TEST_CASE("Диагональ не соединяет озеро с морем, 
         1, 1, 1,    1, 1
     };
     const WaterBodies isolated(size, heights);
-    CHECK(isolated.at(idx(1, 1, 5)) == WaterKind::Ocean);
+    CHECK(isolated.at(idx(1, 1, 5)) == WaterKind::Sea);
     CHECK(isolated.at(idx(2, 1, 5)) == WaterKind::Dry);
     CHECK(isolated.at(idx(2, 2, 5)) == WaterKind::Lake);
     CHECK(isolated.at(idx(3, 2, 5)) == WaterKind::Lake);
 
     heights[idx(2, 1, 5)] = kCoastHeight;
     const WaterBodies connected(size, heights);
-    CHECK(connected.at(idx(2, 1, 5)) == WaterKind::Ocean);
-    CHECK(connected.at(idx(3, 2, 5)) == WaterKind::Ocean);
+    CHECK(connected.at(idx(2, 1, 5)) == WaterKind::Sea);
+    CHECK(connected.at(idx(3, 2, 5)) == WaterKind::Sea);
 }
 
 TEST_CASE("В бескрайнем мире море определяется шириной или высотой связного водоёма") {
@@ -66,17 +66,17 @@ TEST_CASE("В бескрайнем мире море определяется ш
     };
     const WaterBodies finite(size, heights);
     const WaterBodies region(size, heights, {}, 3);
-    CHECK(finite.oceanSpan() == 0);
-    CHECK(region.oceanSpan() == 3);
+    CHECK(finite.seaSpan() == 0);
+    CHECK(region.seaSpan() == 3);
     // Угловой водоём 2 × 2 касается полосы 3 × 1 только по диагонали.
-    CHECK(finite.at(0) == WaterKind::Ocean);
+    CHECK(finite.at(0) == WaterKind::Sea);
     CHECK(region.at(0) == WaterKind::Lake);
     CHECK(region.at(idx(1, 1, size.width)) == WaterKind::Lake);
     CHECK(region.at(idx(2, 1, size.width)) == WaterKind::Dry);
     for (int i = 0; i < 3; ++i) {
         for (auto cell : {idx(i + 2, 2, size.width), idx(6, i + 1, size.width)}) {
             CHECK(finite.at(cell) == WaterKind::Lake);
-            CHECK(region.at(cell) == WaterKind::Ocean);
+            CHECK(region.at(cell) == WaterKind::Sea);
         }
     }
 }
@@ -100,7 +100,7 @@ TEST_CASE("При сдвиге окна с запасом типы воды в �
     for (int x = 0; x < 32; ++x) {
         const auto kind = west.at(idx(x + 192, 1, size.width));
         CHECK(kind == east.at(idx(x + 128, 1, size.width)));
-        CHECK(kind == (x <= 8 ? WaterKind::Ocean : x == 9 ? WaterKind::Dry : WaterKind::Lake));
+        CHECK(kind == (x <= 8 ? WaterKind::Sea : x == 9 ? WaterKind::Dry : WaterKind::Lake));
     }
 }
 
@@ -113,8 +113,8 @@ TEST_CASE("Из двух соседних озер выбирается лево
     };
     const WaterBodies water(size, heights);
     CHECK(water.neighbor(idx(2, 1, size.width), WaterKind::Lake) == idx(1, 1, size.width));
-    CHECK(water.neighbor(idx(0, 1, size.width), WaterKind::Ocean) == -1);
-    CHECK(water.neighbor(idx(3, 0, size.width), WaterKind::Ocean) == idx(4, 0, size.width));
+    CHECK(water.neighbor(idx(0, 1, size.width), WaterKind::Sea) == -1);
+    CHECK(water.neighbor(idx(3, 0, size.width), WaterKind::Sea) == idx(4, 0, size.width));
 }
 
 TEST_CASE("Глубина моря и озера измеряется от общей поверхности, на суше равна нулю") {
@@ -126,7 +126,7 @@ TEST_CASE("Глубина моря и озера измеряется от об�
         1,   1,            1, 1
     };
     world.water = WaterBodies(world.size, world.terrain.elevation);
-    CHECK(world.isOcean(0));
+    CHECK(world.isSea(0));
     CHECK(world.waterDepthAt(0) == kCoastHeight - .1f);
     CHECK(world.isWater(1));
     CHECK(world.waterDepthAt(1) == 0.f);

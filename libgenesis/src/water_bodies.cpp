@@ -28,7 +28,7 @@ void classifyBySpan(GridSize size, std::span<const float> elevation, float level
         int32_t left = x, right = x;
         while (left > 0 && unvisited(row + left - 1)) { --left; }
         while (right + 1 < size.width && unvisited(row + right + 1)) { ++right; }
-        std::fill(cells.begin() + row + left, cells.begin() + row + right + 1, WaterKind::Ocean);
+        std::fill(cells.begin() + row + left, cells.begin() + row + right + 1, WaterKind::Sea);
         pending.push({left, right, y});
         return right;
     };
@@ -38,17 +38,17 @@ void classifyBySpan(GridSize size, std::span<const float> elevation, float level
             if (!unvisited(idx(x, y, size.width))) { continue; }
             int32_t xmin = x, xmax = x;
             x = markRun(x, y);
-            bool ocean = false;
+            bool sea = false;
             lake.clear();
             while (!pending.empty()) {
                 const auto run = pending.front();
                 pending.pop();
-                if (!ocean) {
+                if (!sea) {
                     xmin = std::min(xmin, run.left);
                     xmax = std::max(xmax, run.right);
                     // Обход начинается с самой верхней строки водоёма y.
-                    ocean = xmax - xmin + 1 >= span || run.y - y + 1 >= span;
-                    if (!ocean) { lake.push_back(run); }
+                    sea = xmax - xmin + 1 >= span || run.y - y + 1 >= span;
+                    if (!sea) { lake.push_back(run); }
                 }
                 // Пересечение по X даёт соседство по стороне и исключает диагонали.
                 for (auto line : {run.y - 1, run.y + 1}) {
@@ -58,7 +58,7 @@ void classifyBySpan(GridSize size, std::span<const float> elevation, float level
                     }
                 }
             }
-            if (!ocean) {
+            if (!sea) {
                 for (const auto run : lake) {
                     const auto row = run.y * size.width;
                     std::fill(cells.begin() + row + run.left, cells.begin() + row + run.right + 1, WaterKind::Lake);
@@ -71,12 +71,12 @@ void classifyBySpan(GridSize size, std::span<const float> elevation, float level
 } // namespace
 
 WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, const TerrainSplines& splines,
-                         int32_t oceanSpan)
-    : size_(size), level_(splines.coastHeight()), oceanSpan_(std::max(0, oceanSpan)),
+                         int32_t seaSpan)
+    : size_(size), level_(splines.coastHeight()), seaSpan_(std::max(0, seaSpan)),
       cells_(elevation.size(), WaterKind::Dry) {
     assert(size.width > 0 && size.height > 0 && static_cast<uint64_t>(size.width) * size.height == elevation.size());
-    if (oceanSpan_ > 0) {
-        classifyBySpan(size, elevation, *level_, oceanSpan_, cells_);
+    if (seaSpan_ > 0) {
+        classifyBySpan(size, elevation, *level_, seaSpan_, cells_);
         return;
     }
     const int32_t w = size.width, h = size.height;
@@ -90,7 +90,7 @@ WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, const 
                 continue;
             }
             if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
-                cells_[cell] = WaterKind::Ocean;
+                cells_[cell] = WaterKind::Sea;
                 coast.push(cell);
             } else {
                 cells_[cell] = WaterKind::Lake;
@@ -104,7 +104,7 @@ WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, const 
         for (const int32_t next : neighbors4(size, cell)) {
             if (next >= 0 && cells_[next] == WaterKind::Lake) {
                 // Отмечаем при добавлении, чтобы две волны обхода не поставили клетку в очередь дважды.
-                cells_[next] = WaterKind::Ocean;
+                cells_[next] = WaterKind::Sea;
                 coast.push(next);
             }
         }

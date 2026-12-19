@@ -20,7 +20,7 @@ void cellDetails(const VisualMap& map, int32_t cell) {
                     static_cast<long long>(cellCenterMeters(y)));
         ImGui::TextUnformatted("Биом");
         ImGui::SameLine();
-        biomeLabel(world->biomeAt(cell));
+        biomeLabel(world->biomeAt(cell), world->hasSnow(cell));
         const auto climate = world->climateAt(cell);
         ImGui::Text("Температура %+.1f °C", climate.temperature);
         ImGui::Text("Влажность %.1f %%", climate.humidity * 100.f);
@@ -30,7 +30,7 @@ void cellDetails(const VisualMap& map, int32_t cell) {
         if (world) {
             ImGui::Text("Глубина %.3f", map.waterDepthAt(cell));
         } else {
-            ImGui::Text("%s · глубина %.3f", map.isOcean(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
+            ImGui::Text("%s · глубина %.3f", map.isSea(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
         }
     }
     if (!world) { return; }
@@ -55,13 +55,15 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     if (!world) {
         return;
     }
-    if (world->isWater(selectedCell)) {
-        if (const auto span = world->water.oceanSpan()) {
-            ImGui::TextWrapped("В 2D океан занимает не менее %d клеток в ширину или высоту.", span);
+    if (world->biomeAt(selectedCell) == Biome::Mountain) {
+        ImGui::TextWrapped("На высоких вершинах снег держится при низкой температуре и достаточной влажности.");
+    } else if (world->isWater(selectedCell)) {
+        if (const auto span = world->water.seaSpan()) {
+            ImGui::TextWrapped("В 2D море занимает не менее %d клеток в ширину или высоту.", span);
             return;
         }
-        ImGui::TextWrapped("%s", world->isOcean(selectedCell)
-            ? "Океан соединён с краем карты через соседние по стороне клетки воды."
+        ImGui::TextWrapped("%s", world->isSea(selectedCell)
+            ? "Море соединено с краем карты через соседние по стороне клетки воды."
             : "У озера нет выхода к краю карты по воде.");
     }
 }

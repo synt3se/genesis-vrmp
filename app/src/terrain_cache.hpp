@@ -12,7 +12,7 @@ namespace genesis {
 // В бесконечном мире у водоёма нет края карты. Море занимает не менее
 // 128 клеток по одной из осей. Такой же запас вокруг окна гарантирует,
 // что граница расчёта не повлияет на тип воды ни в одной видимой клетке.
-inline constexpr int32_t kOceanSpan = 128;
+inline constexpr int32_t kSeaSpan = 128;
 
 class TerrainCache {
 public:

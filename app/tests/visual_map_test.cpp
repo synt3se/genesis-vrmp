@@ -66,7 +66,7 @@ TEST_CASE("Снимок v2 передаёт глубину озера и рас�
     CHECK(*map.level == doctest::Approx(0.1));
     CHECK(map.elevation.data() == snapshot.elevation.data());
     CHECK(map.isWater(0));
-    CHECK_FALSE(map.isOcean(0));
+    CHECK_FALSE(map.isSea(0));
     CHECK(map.waterDepthAt(0) == doctest::Approx(0.2));
     CHECK_FALSE(map.isWater(2));
 }

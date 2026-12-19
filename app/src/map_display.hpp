@@ -18,8 +18,13 @@ struct MapDisplay {
     bool threeD = false;
     bool wireframe = false;
     MapMode mode2D = MapMode::Normal;
+    float climateOpacity = .55f;
 
     [[nodiscard]] MapMode activeMode() const { return threeD ? MapMode::Normal : mode2D; }
+    // Климат всегда накладывается на рельеф, даже если в 3D выбран другой слой.
+    [[nodiscard]] MapLayer activeLayer() const {
+        return activeMode() == MapMode::Normal ? layer : MapLayer::Terrain;
+    }
 };
 
 } // namespace genesis

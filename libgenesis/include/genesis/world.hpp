@@ -41,10 +41,11 @@ struct World {
     GridOrigin origin{};
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
-    [[nodiscard]] bool isOcean(int32_t cell) const { return water.at(cell) == WaterKind::Ocean; }
+    [[nodiscard]] bool isSea(int32_t cell) const { return water.at(cell) == WaterKind::Sea; }
 
     [[nodiscard]] Climate climateAt(int32_t cell) const;
     [[nodiscard]] Biome biomeAt(int32_t cell) const;
+    [[nodiscard]] bool hasSnow(int32_t cell) const;
 
     [[nodiscard]] float waterDepthAt(int32_t cell) const {
         // У затопленной клетки на отметке уровня глубина может быть нулевой.

@@ -29,7 +29,7 @@ struct VisualMap {
     [[nodiscard]] const World* generatedWorld() const { return world_; }
     [[nodiscard]] bool hasElevation() const;
     [[nodiscard]] bool isWater(int32_t cell) const;
-    [[nodiscard]] bool isOcean(int32_t cell) const;
+    [[nodiscard]] bool isSea(int32_t cell) const;
     [[nodiscard]] float waterDepthAt(int32_t cell) const;
 
 private:

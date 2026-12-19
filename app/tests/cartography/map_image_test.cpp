@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +18,7 @@ TEST_CASE("Раскраска рельефа использует глубину
     snapshot.seaLevel = .5f;
     snapshot.elevation = {0.f, .5f, 1.f};
     snapshot.depths = {.5f, 0.f, 0.f};
-    snapshot.water = {WaterKind::Ocean, WaterKind::Lake, WaterKind::Dry};
+    snapshot.water = {WaterKind::Sea, WaterKind::Lake, WaterKind::Dry};
 
     MapDisplay display;
     display.style.ambient = 1.f;
@@ -103,7 +104,7 @@ TEST_CASE("Снимок без полей шума не подменяет их 
     CHECK(paintMap(VisualMap{snapshot}, {.layer = MapLayer::Erosion}).pixels.empty());
 }
 
-TEST_CASE("Тепловые карты используют шкалу легенды на суше и над водой, только в 2D") {
+TEST_CASE("Фильтры климата накладываются на рельеф, воду и снег только в 2D") {
     World world;
     world.size = {3, 1};
     world.terrain.elevation = {.1f, .425f, 1.f};
@@ -120,17 +121,39 @@ TEST_CASE("Тепловые карты используют шкалу леге�
         const auto image = paintMap(map, display);
         REQUIRE(image.valid());
         const bool temp = mode == MapMode::Temperature;
-        CHECK(image.pixels[0] == heatmapColor(mode, temp ? 1.f : 0.f));
-        CHECK(image.pixels[1] == heatmapColor(mode, .5f));
-        CHECK(image.pixels[2] == heatmapColor(mode, temp ? 0.f : 1.f));
-        CHECK(image.pixels[0] != image.pixels[2]);
-        CHECK(mapPadding(display, .3f) == 0);
+        const std::array scale{heatmapColor(mode, temp ? 1.f : 0.f), heatmapColor(mode, .5f),
+                               heatmapColor(mode, temp ? 0.f : 1.f)};
+        REQUIRE(display.climateOpacity > 0.f);
+        REQUIRE(display.climateOpacity < 1.f);
+        for (std::size_t i = 0; i < scale.size(); ++i) {
+            CHECK(image.pixels[i] == mixRgb(normal.pixels[i], scale[i], display.climateOpacity));
+        }
+        CHECK(mapPadding(display, .3f) == mapPadding({}, .3f));
         display.threeD = true;
         CHECK(paintMap(map, display).pixels == normal.pixels);
         display.threeD = false;
         display.layer = MapLayer::Elevation;
-        display.style.ambient = 1.f;
         CHECK(paintMap(map, display).pixels == image.pixels);
+        display.climateOpacity = 0.f;
+        CHECK(paintMap(map, display).pixels == normal.pixels);
+        display.climateOpacity = 1.f;
+        const auto opaque = paintMap(map, display);
+        REQUIRE(opaque.valid());
+        CHECK(std::equal(scale.begin(), scale.end(), opaque.pixels.begin(), opaque.pixels.end()));
+    }
+}
+
+TEST_CASE("Светлая шапка видна только на заснеженной вершине в обоих видах") {
+    World world;
+    world.size = {2, 1};
+    world.terrain.elevation = {1.f, 1.f};
+    world.terrain.samples = {{.temperatureNoise = .9f}, {.temperatureNoise = -.5f}};
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    for (bool threeD : {false, true}) {
+        const auto colors = paintMap(VisualMap{world}, {.threeD = threeD});
+        REQUIRE(colors.valid());
+        CHECK(colors.pixels[0][0] < 190);
+        CHECK(colors.pixels[1] == kSnowColor);
     }
 }
 
@@ -171,7 +194,7 @@ TEST_CASE("Море и озеро разного цвета даже на нул
     map.width = 3;
     map.height = 1;
     map.elevation.assign(3, 0.f);
-    map.water = {WaterKind::Ocean, WaterKind::Lake, WaterKind::Dry};
+    map.water = {WaterKind::Sea, WaterKind::Lake, WaterKind::Dry};
     const auto image = paintMap(VisualMap{map}, {.layer = MapLayer::Water});
     REQUIRE(image.pixels.size() == 3);
     CHECK(image.pixels[0] != image.pixels[1]);

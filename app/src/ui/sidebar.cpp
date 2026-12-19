@@ -20,7 +20,7 @@ ImU32 uiColor(Pixel color) {
 
 const char* biomeName(Biome biome) {
     switch (biome) {
-    case Biome::Ocean: return "Океан";
+    case Biome::Sea: return "Море";
     case Biome::Lake: return "Озеро";
     case Biome::Meadow: return "Луг";
     case Biome::Forest: return "Лес";
@@ -28,20 +28,32 @@ const char* biomeName(Biome biome) {
     case Biome::Swamp: return "Болото";
     case Biome::Desert: return "Пустыня";
     case Biome::Taiga: return "Тайга";
+    case Biome::Mountain: return "Горы";
     }
     return "";
 }
 
+void colorLabel(Pixel color, const char* text) {
+    const float side = ImGui::GetTextLineHeight();
+    ImGui::Dummy({side, side});
+    ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                              uiColor(color), 2.f);
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::TextUnformatted(text);
+}
+
 void biomeLegend() {
     if (!ImGui::CollapsingHeader("Биомы")) { return; }
-    if (ImGui::BeginTable("##biomes", 2, ImGuiTableFlags_SizingStretchSame)) {
-        for (auto biome : {Biome::Ocean, Biome::Lake, Biome::Beach, Biome::Swamp,
-                           Biome::Meadow, Biome::Forest, Biome::Desert, Biome::Taiga}) {
-            ImGui::TableNextColumn();
-            biomeLabel(biome);
+    const int columns = ImGui::GetContentRegionAvail().x >= 16.f * ImGui::GetFontSize() ? 3 : 2;
+    if (ImGui::BeginTable("##biomes", columns, ImGuiTableFlags_SizingStretchSame)) {
+        for (auto biome : {Biome::Sea, Biome::Lake, Biome::Beach, Biome::Swamp, Biome::Meadow,
+                           Biome::Forest, Biome::Desert, Biome::Taiga, Biome::Mountain}) {
+            if (ImGui::TableNextColumn()) { biomeLabel(biome); }
         }
         ImGui::EndTable();
     }
+    ImGui::Separator();
+    colorLabel(kSnowColor, "Снег на вершинах гор");
 }
 
 void legendLabels(float width, const char* low, const char* high, const char* center = nullptr) {
@@ -112,7 +124,7 @@ void layerControls(MapDisplay& display, const TerrainSplines* splines) {
     display.layer = static_cast<MapLayer>(layer);
     if (display.layer == MapLayer::Continentalness && splines) {
         const float coast = splines->coastContinentalness();
-        grayscaleLegend("-1  океан", "материк  +1", (coast + 1.0f) * 0.5f);
+        grayscaleLegend("-1  море", "материк  +1", (coast + 1.0f) * 0.5f);
         ImGui::Text("Берег при C = %.3f", coast);
     } else if (display.layer == MapLayer::Erosion) {
         grayscaleLegend("-1  слабая", "сильная  +1");
@@ -154,13 +166,12 @@ void endSidebar() {
     ImGui::End();
 }
 
-void biomeLabel(Biome biome) {
-    const float side = ImGui::GetTextLineHeight();
-    ImGui::Dummy({side, side});
-    ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                              uiColor(biomeColor(biome)), 2.f);
-    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::TextUnformatted(biomeName(biome));
+void biomeLabel(Biome biome, bool snow) {
+    colorLabel(biomeColor(biome), biomeName(biome));
+    if (snow) {
+        ImGui::SameLine();
+        colorLabel(kSnowColor, "Снежная шапка");
+    }
 }
 
 void viewSection(MapDisplay& display, const TerrainSplines* splines) {
@@ -179,6 +190,12 @@ void viewSection(MapDisplay& display, const TerrainSplines* splines) {
     }
     if (splines && display.activeMode() != MapMode::Normal) {
         heatmapLegend(display.activeMode());
+        float percent = display.climateOpacity * 100.f;
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Наложение   ").x);
+        if (ImGui::SliderFloat("Наложение", &percent, 0.f, 100.f, "%.0f %%", ImGuiSliderFlags_AlwaysClamp)) {
+            display.climateOpacity = percent / 100.f;
+        }
+        ImGui::SetItemTooltip("%s", "0 % — обычная карта с биомами и тенями.\n100 % — только цвета шкалы.");
     } else {
         layerControls(display, splines);
     }
@@ -204,7 +221,7 @@ void waterLegend() {
     if (!ImGui::CollapsingHeader("Вода на карте", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    ImGui::TextWrapped("Океан показан синим, озёра — бирюзовым.");
+    ImGui::TextWrapped("Море показано синим, озёра — бирюзовым.");
     ImGui::TextWrapped("Чем темнее вода, тем глубже.");
 }
 

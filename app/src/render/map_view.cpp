@@ -102,8 +102,8 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
     if (oversized || visible.x <= painted_.x || visible.y <= painted_.y ||
         visible.x + visible.w >= painted_.x + painted_.w ||
         visible.y + visible.h >= painted_.y + painted_.h) {
-        const GridOrigin origin{next.x - kOceanSpan, next.y - kOceanSpan};
-        const GridSize size{next.w + 2 * kOceanSpan, next.h + 2 * kOceanSpan};
+        const GridOrigin origin{next.x - kSeaSpan, next.y - kSeaSpan};
+        const GridSize size{next.w + 2 * kSeaSpan, next.h + 2 * kSeaSpan};
         if (!cache_->assemble(origin, size, window_)) { return false; }
         if (!repaint_) {
             previous = {&windowColors_, next.x - painted_.x, next.y - painted_.y};
@@ -112,7 +112,7 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
         repaint_ = true;
     }
     if (!repaint_) { return true; }
-    windowColors_ = paintMap(VisualMap{window_}, display, {kOceanSpan, kOceanSpan, painted_.w, painted_.h}, previous);
+    windowColors_ = paintMap(VisualMap{window_}, display, {kSeaSpan, kSeaSpan, painted_.w, painted_.h}, previous);
     if (!upload(renderer, texture_, windowColors_)) { return false; }
     repaint_ = false;
     return true;
@@ -263,8 +263,8 @@ void MapView::clampCamera(std::optional<SDL_FPoint> anchor) {
         zoomAt(camera_, anchor.value_or(center), minZoom / camera_.zoom);
     }
     // Ограничены лишь представимые координаты шума с учётом запаса за экраном.
-    constexpr double low = limits::cellCoordinate.min + kMargin + kOceanSpan;
-    constexpr double end = limits::cellCoordinate.max + 1 - kMargin - kOceanSpan;
+    constexpr double low = limits::cellCoordinate.min + kMargin + kSeaSpan;
+    constexpr double end = limits::cellCoordinate.max + 1 - kMargin - kSeaSpan;
     const double scale = camera_.zoom;
     camera_.x = std::clamp(camera_.x, low - viewport_.x / scale, end - (viewport_.x + viewport_.w) / scale);
     camera_.y = std::clamp(camera_.y, low - viewport_.y / scale, end - (viewport_.y + viewport_.h) / scale);
@@ -309,13 +309,13 @@ void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display) {
     if (!minimap_) {
         // На границе стартовой области в 2D могут находиться озёра и пляжи.
         // Для этих слоёв берём соседей из кэша, как и для основной карты.
-        const bool needsNeighbors = display.activeMode() == MapMode::Normal &&
-            (display.layer == MapLayer::Terrain || display.layer == MapLayer::Water);
+        const auto layer = display.activeLayer();
+        const bool needsNeighbors = layer == MapLayer::Terrain || layer == MapLayer::Water;
         if (cache_ && needsNeighbors) {
             World start;
-            const MapRegion crop{kOceanSpan, kOceanSpan, colors_.width, colors_.height};
-            const GridSize size{crop.width + 2 * kOceanSpan, crop.height + 2 * kOceanSpan};
-            if (!cache_->assemble({-kOceanSpan, -kOceanSpan}, size, start) ||
+            const MapRegion crop{kSeaSpan, kSeaSpan, colors_.width, colors_.height};
+            const GridSize size{crop.width + 2 * kSeaSpan, crop.height + 2 * kSeaSpan};
+            if (!cache_->assemble({-kSeaSpan, -kSeaSpan}, size, start) ||
                 !upload(renderer, minimap_, paintMap(VisualMap{start}, display, crop))) {
                 return;
             }

@@ -86,7 +86,7 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
             }
         }
     }
-    world.water = WaterBodies(size, terrain.elevation, request_.spec.terrain.splines, kOceanSpan);
+    world.water = WaterBodies(size, terrain.elevation, request_.spec.terrain.splines, kSeaSpan);
     return true;
 }
 

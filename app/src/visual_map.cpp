@@ -26,9 +26,9 @@ bool VisualMap::isWater(int32_t cell) const {
         snapshotWater_.size() == elevation.size() && snapshotWater_[cell] != WaterKind::Dry;
 }
 
-bool VisualMap::isOcean(int32_t cell) const {
-    return world_ ? world_->isOcean(cell) :
-        snapshotWater_.size() == elevation.size() && snapshotWater_[cell] == WaterKind::Ocean;
+bool VisualMap::isSea(int32_t cell) const {
+    return world_ ? world_->isSea(cell) :
+        snapshotWater_.size() == elevation.size() && snapshotWater_[cell] == WaterKind::Sea;
 }
 
 float VisualMap::waterDepthAt(int32_t cell) const {
@@ -42,7 +42,7 @@ float VisualMap::waterDepthAt(int32_t cell) const {
     if (snapshotDepths_.size() == elevation.size()) {
         return snapshotDepths_[cell];
     }
-    return isOcean(cell) ? std::max(0.0f, level.value_or(0.0f) - elevation[cell]) : 0.0f;
+    return isSea(cell) ? std::max(0.0f, level.value_or(0.0f) - elevation[cell]) : 0.0f;
 }
 
 } // namespace genesis

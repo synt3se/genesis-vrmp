@@ -134,8 +134,9 @@ void App::drawControls() {
 
     const auto previous = display_;
     display_ = settings.display;
-    const bool displayChanged = previous.layer != display_.layer || previous.style != display_.style ||
-                                previous.activeMode() != display_.activeMode();
+    const bool displayChanged = previous.activeLayer() != display_.activeLayer() || previous.style != display_.style ||
+                                previous.activeMode() != display_.activeMode() ||
+                                previous.climateOpacity != display_.climateOpacity;
     if (actions.changed) {
         const bool splinesChanged = generator->request().spec.terrain.splines != request.spec.terrain.splines;
         if (!regenerate(request, displayChanged)) {
@@ -174,9 +175,9 @@ void App::drawMap() {
     const auto current = mapView_.activeMap(base);
     if (sidebarOpen) {
         inspectorSection(current, mapView_.selectedCell());
-        if (display_.activeMode() == MapMode::Normal && display_.layer == MapLayer::Elevation) {
+        if (display_.activeLayer() == MapLayer::Elevation) {
             elevationLegend(current.level);
-        } else if (display_.activeMode() == MapMode::Normal && display_.layer == MapLayer::Water) {
+        } else if (display_.activeLayer() == MapLayer::Water) {
             waterLegend();
         }
     }
