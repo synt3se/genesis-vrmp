@@ -48,6 +48,13 @@ Segment segment(const std::array<float, N>& knots, float x) {
     return {i, t * t * (3.f - 2.f * t)};
 }
 
+void updateCell(Terrain& terrain, std::size_t i, const TerrainSplines& splines) {
+    const auto& sample = terrain.samples[i];
+    const float height = terrainHeight(sample, splines);
+    terrain.elevation[i] = height;
+    terrain.phenomena[i] = terrainPhenomena(sample, height, splines.coastHeight());
+}
+
 } // namespace
 
 void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
@@ -71,6 +78,7 @@ void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
 
     terrain.samples.resize(size.area());
     terrain.elevation.resize(size.area());
+    terrain.phenomena.resize(size.area());
     forCellRanges(terrain.samples.size(), [&](std::size_t begin, std::size_t end) {
         for (auto i = begin; i < end; ++i) {
             const auto x = request.origin.x + cellX(i, size.width);
@@ -82,7 +90,7 @@ void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
             terrain.samples[i] = inBounds(x, y, limits::side.max, limits::side.max)
                 ? sample(static_cast<float>(mx), static_cast<float>(my))
                 : sample(static_cast<double>(mx), static_cast<double>(my));
-            terrain.elevation[i] = terrainHeight(terrain.samples[i], settings.splines);
+            updateCell(terrain, i, settings.splines);
         }
     });
 }
@@ -108,9 +116,10 @@ float terrainHeight(TerrainSample sample, const TerrainSplines& splines) {
 
 void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines) {
     terrain.elevation.resize(terrain.samples.size());
+    terrain.phenomena.resize(terrain.samples.size());
     forCellRanges(terrain.samples.size(), [&](std::size_t begin, std::size_t end) {
         for (auto i = begin; i < end; ++i) {
-            terrain.elevation[i] = terrainHeight(terrain.samples[i], splines);
+            updateCell(terrain, i, splines);
         }
     });
 }

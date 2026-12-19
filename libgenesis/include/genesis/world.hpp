@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "genesis/cell_phenomena.hpp"
 #include "genesis/climate.hpp"
 #include "genesis/grid.hpp"
 #include "genesis/terrain_splines.hpp"
@@ -25,10 +26,12 @@ struct TerrainSample {
 
 [[nodiscard]] float terrainHeight(TerrainSample sample);
 [[nodiscard]] float terrainHeight(TerrainSample sample, const TerrainSplines& splines);
+[[nodiscard]] CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel);
 
 struct Terrain {
     std::vector<float> elevation;
     std::vector<TerrainSample> samples;
+    std::vector<CellPhenomena> phenomena;
 };
 
 struct World {
@@ -45,7 +48,10 @@ struct World {
 
     [[nodiscard]] Climate climateAt(int32_t cell) const;
     [[nodiscard]] Biome biomeAt(int32_t cell) const;
-    [[nodiscard]] bool hasSnow(int32_t cell) const;
+    [[nodiscard]] CellPhenomena phenomenaAt(int32_t cell) const {
+        return terrain.phenomena.empty() ? CellPhenomena{} : terrain.phenomena[cell];
+    }
+    [[nodiscard]] bool hasSnow(int32_t cell) const { return phenomenaAt(cell).has(CellPhenomenon::Snow); }
 
     [[nodiscard]] float waterDepthAt(int32_t cell) const {
         // У затопленной клетки на отметке уровня глубина может быть нулевой.

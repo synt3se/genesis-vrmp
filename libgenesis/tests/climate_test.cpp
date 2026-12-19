@@ -25,6 +25,7 @@ TEST_CASE("Климатические шумы независимы от рел�
     CHECK(unchanged(&TerrainSample::humidityNoise) == (request.spec.terrain.humidityScale == 1280.f));
     const auto fresh = generatedWorld(request.spec, request.seed, request.origin);
     CHECK(after.terrain.samples == fresh.terrain.samples);
+    CHECK(after.terrain.phenomena == fresh.terrain.phenomena);
     int changed = 0;
     for (int i = 0; i < before.size.area(); ++i) {
         REQUIRE(before.water.at(i) == after.water.at(i));
@@ -77,6 +78,25 @@ TEST_CASE("Водоёмы определяют биом воды, пляж тр�
     CHECK(world.biomeAt(17) == Biome::Taiga);
 }
 
+TEST_CASE("Явления хранятся независимо друг от друга и от биома") {
+    auto world = generatedWorld({}, 42);
+    const auto peak = std::ranges::find_if(world.terrain.phenomena, [](CellPhenomena cell) {
+        return cell.has(CellPhenomenon::Snow);
+    });
+    REQUIRE(peak != world.terrain.phenomena.end());
+    const auto cell = static_cast<int32_t>(peak - world.terrain.phenomena.begin());
+    CHECK(world.hasSnow(cell));
+    peak->set(CellPhenomenon::Ice);
+    CHECK(world.phenomenaAt(cell).has(CellPhenomenon::Ice));
+    CHECK(world.hasSnow(cell));
+    peak->set(CellPhenomenon::Snow, false);
+    CHECK_FALSE(world.hasSnow(cell));
+    CHECK(world.phenomenaAt(cell).has(CellPhenomenon::Ice));
+    CHECK(world.biomeAt(cell) == Biome::Mountain);
+    peak->set(CellPhenomenon::Ice, false);
+    CHECK(world.phenomenaAt(cell).empty());
+}
+
 TEST_CASE("Снежная шапка зависит от высоты, температуры и влажности, сохраняя биом гор") {
     World world;
     world.size = {7, 1};
@@ -90,29 +110,26 @@ TEST_CASE("Снежная шапка зависит от высоты, темп�
         CHECK(world.biomeAt(i) == Biome::Mountain);
     }
     for (int i = 0; i < world.size.area(); ++i) {
-        CHECK(world.hasSnow(i) == (i == 3 || i == 6));
+        const auto phenomena = terrainPhenomena(world.terrain.samples[i], world.terrain.elevation[i],
+                                                *world.water.level());
+        CHECK(phenomena.has(CellPhenomenon::Snow) == (i == 3 || i == 6));
     }
 
     TerrainSplines highSea;
     highSea.setHeight(TerrainSplines::coastIndex, 0, 0, .85f);
     world.water = WaterBodies(world.size, world.terrain.elevation, highSea);
     CHECK(world.biomeAt(6) == Biome::Sea);
-    CHECK_FALSE(world.hasSnow(6));
+    CHECK(terrainPhenomena(world.terrain.samples[6], world.terrain.elevation[6], *world.water.level()).empty());
 }
 
 TEST_CASE("На более холодной вершине снег сохраняется при меньшей влажности") {
-    World world;
-    world.size = {3, 1};
-    world.terrain.elevation.assign(3, .80f);
-    world.water = WaterBodies(world.size, world.terrain.elevation);
-    world.terrain.samples = {
-        {.humidityNoise = -.4f},                           // −2 °C, 26 %
-        {.temperatureNoise = -.2f, .humidityNoise = -.4f}, // −7,2 °C, 26 %
-        {.temperatureNoise = -.2f, .humidityNoise = -.7f}  // −7,2 °C, 8 %
+    const auto snow = [](float temperatureNoise, float humidityNoise) {
+        const TerrainSample sample{.temperatureNoise = temperatureNoise, .humidityNoise = humidityNoise};
+        return terrainPhenomena(sample, .80f, .30f).has(CellPhenomenon::Snow);
     };
-    CHECK_FALSE(world.hasSnow(0));
-    CHECK(world.hasSnow(1));
-    CHECK_FALSE(world.hasSnow(2));
+    CHECK_FALSE(snow(0.f, -.4f));  // −2 °C, 26 %
+    CHECK(snow(-.2f, -.4f));       // −7,2 °C, 26 %
+    CHECK_FALSE(snow(-.2f, -.7f)); // −7,2 °C, 8 %
 }
 
 TEST_CASE("В генерации встречаются все девять биомов и горы с разным снежным покровом") {

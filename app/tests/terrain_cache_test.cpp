@@ -7,11 +7,13 @@
 namespace genesis {
 
 TEST_CASE("Пересечение нуля и отрицательных границ блоков не меняет ни одну клетку рельефа") {
-    const GenerationRequest request{.spec = {.width = 131, .height = 78}, .seed = 42, .origin = {-65, -1}};
+    // Включаем всю начальную область со снежными вершинами и клетки к западу и северу от неё.
+    const GenerationRequest request{.spec = {.width = 193, .height = 129}, .seed = 42, .origin = {-65, -1}};
+    const GridSize size{request.spec.width, request.spec.height};
     TerrainCache cache;
     cache.configure(request.seed, request.spec.terrain);
     World world;
-    REQUIRE(cache.assemble(request.origin, {request.spec.width, request.spec.height}, world));
+    REQUIRE(cache.assemble(request.origin, size, world));
     CHECK(world.origin == request.origin);
     CHECK(world.seed == request.seed);
     CHECK(cache.generatedTiles() == 12);
@@ -19,14 +21,57 @@ TEST_CASE("Пересечение нуля и отрицательных гра�
     REQUIRE_FALSE(generateTerrainRegion(request, expected));
     CHECK(world.terrain.samples == expected.samples);
     CHECK(world.terrain.elevation == expected.elevation);
+    CHECK(world.terrain.phenomena == expected.phenomena);
 
     REQUIRE(cache.assemble({-64, -1}, {130, 77}, world));
     CHECK(cache.generatedTiles() == 12);
     REQUIRE(cache.assemble({-129, -1}, {64, 1}, world));
     CHECK(cache.generatedTiles() == 13);
-    REQUIRE(cache.assemble(request.origin, {131, 78}, world));
+    REQUIRE(cache.assemble(request.origin, size, world));
     CHECK(cache.generatedTiles() == 13);
     CHECK(world.terrain.elevation == expected.elevation);
+    CHECK(world.terrain.phenomena == expected.phenomena);
+}
+
+TEST_CASE("Кэш обновляет снежные шапки при изменении сплайнов и seed") {
+    TerrainCache cache;
+    TerrainSettings settings;
+    World world;
+    const auto refresh = [&](uint64_t seed) {
+        REQUIRE(cache.configure(seed, settings));
+        REQUIRE(cache.assemble({}, {128, 128}, world));
+        Terrain expected;
+        REQUIRE_FALSE(generateTerrainRegion({.spec = {.width = 128, .height = 128, .terrain = settings},
+                                             .seed = seed}, expected));
+        REQUIRE(world.terrain.phenomena.size() == 128 * 128);
+        CHECK(world.terrain.phenomena == expected.phenomena);
+    };
+
+    refresh(42);
+    const auto original = world.terrain.phenomena;
+    bool snowy = false, bare = false;
+    for (int32_t cell = 0; cell < world.size.area(); ++cell) {
+        const bool snow = original[cell].has(CellPhenomenon::Snow);
+        REQUIRE(world.hasSnow(cell) == snow);
+        if (world.biomeAt(cell) == Biome::Mountain) {
+            snowy |= snow;
+            bare |= !snow;
+        }
+    }
+    REQUIRE(snowy);
+    REQUIRE(bare);
+
+    // Заменяем оба горных профиля холмами, не меняя шумы.
+    auto& heights = settings.splines.heights;
+    heights[6] = heights[7] = heights[5];
+    refresh(42);
+    for (const auto& cell : world.terrain.phenomena) { REQUIRE_FALSE(cell.has(CellPhenomenon::Snow)); }
+    settings.splines = {};
+    refresh(42);
+    CHECK(cache.generatedTiles() == 4);
+    CHECK(world.terrain.phenomena == original);
+    refresh(43);
+    CHECK(world.terrain.phenomena != original);
 }
 
 TEST_CASE("Изменения сплайнов используют шумы, смена seed или масштаба удаляет старые блоки") {

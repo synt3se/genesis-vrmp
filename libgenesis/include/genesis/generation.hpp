@@ -34,7 +34,7 @@ using GenerationResult = std::variant<InputError, GenerationOutcome>;
 
 // Водоёмы классифицируются после сборки области из соседних фрагментов.
 [[nodiscard]] std::optional<InputError> generateTerrainRegion(const GenerationRequest& request, Terrain& terrain);
-// Пересчитывает высоты по сохранённым шумам и уже проверенным сплайнам.
+// Пересчитывает высоты и явления по сохранённым шумам и уже проверенным сплайнам.
 void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines);
 
 enum class GenerationStage {

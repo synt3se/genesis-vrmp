@@ -135,6 +135,7 @@ TEST_CASE("Результат хранит исходный запрос, фак
     constexpr std::size_t area = 32 * 256;
     CHECK(world.terrain.elevation.size() == area);
     CHECK(world.terrain.samples.size() == area);
+    CHECK(world.terrain.phenomena.size() == area);
 }
 
 TEST_CASE("Повторная попытка с тем же seed воспроизводит поля и использует старшие биты") {
@@ -146,6 +147,7 @@ TEST_CASE("Повторная попытка с тем же seed воспрои�
     REQUIRE(elevation.size() == 256 * 32);
     CHECK(elevation == b.terrain.elevation);
     CHECK(a.terrain.samples == b.terrain.samples);
+    CHECK(a.terrain.phenomena == b.terrain.phenomena);
     CHECK(a.water.level() == b.water.level());
     CHECK(elevation != generatedWorld(spec, 42).terrain.elevation);
 }
@@ -157,6 +159,7 @@ TEST_CASE("Расширение карты сохраняет значения �
         const auto j = idx(cellX(i, small.size.width), cellY(i, small.size.width), large.size.width);
         REQUIRE(small.terrain.samples[i] == large.terrain.samples[j]);
         REQUIRE(small.terrain.elevation[i] == large.terrain.elevation[j]);
+        REQUIRE(small.terrain.phenomena[i] == large.terrain.phenomena[j]);
         // Вода у старого края может оказаться замкнутым озером на большой карте.
         REQUIRE(small.isWater(i) == large.isWater(j));
         REQUIRE(small.waterDepthAt(i) == large.waterDepthAt(j));
@@ -176,6 +179,7 @@ TEST_CASE("Перекрывающиеся фрагменты совпадают 
             const auto j = idx(cellX(i, part.size.width) + 23, cellY(i, part.size.width) + 11, whole.size.width);
             REQUIRE(part.terrain.samples[i] == whole.terrain.samples[j]);
             REQUIRE(part.terrain.elevation[i] == whole.terrain.elevation[j]);
+            REQUIRE(part.terrain.phenomena[i] == whole.terrain.phenomena[j]);
             REQUIRE(part.isWater(i) == whole.isWater(j));
             REQUIRE(part.waterDepthAt(i) == whole.waterDepthAt(j));
         }
@@ -205,6 +209,7 @@ TEST_CASE("Границы фрагмента проверяются до зам�
     CHECK(error->field == std::get<InputError>(result).field);
     CHECK(tile.samples == before.samples);
     CHECK(tile.elevation == before.elevation);
+    CHECK(tile.phenomena == before.phenomena);
 }
 
 TEST_CASE("Одновременная генерация фрагментов и правка сплайнов совпадают с независимым расчётом") {
@@ -229,6 +234,7 @@ TEST_CASE("Одновременная генерация фрагментов и
         const auto world = generatedWorld(request.spec, request.seed, request.origin);
         CHECK(tiles[i].samples == world.terrain.samples);
         CHECK(tiles[i].elevation == world.terrain.elevation);
+        CHECK(tiles[i].phenomena == world.terrain.phenomena);
     }
 }
 

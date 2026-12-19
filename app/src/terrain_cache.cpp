@@ -71,6 +71,7 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
     auto& terrain = world.terrain;
     terrain.samples.resize(size.area());
     terrain.elevation.resize(size.area());
+    terrain.phenomena.resize(size.area());
     const int32_t right = origin.x + size.width, bottom = origin.y + size.height;
     for (int32_t y = tileStart(origin.y); y < bottom; y += tileSide) {
         for (int32_t x = tileStart(origin.x); x < right; x += tileSide) {
@@ -83,6 +84,7 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
                 const auto dst = idx(left - origin.x, row - origin.y, size.width);
                 std::copy_n(part->samples.begin() + src, count, terrain.samples.begin() + dst);
                 std::copy_n(part->elevation.begin() + src, count, terrain.elevation.begin() + dst);
+                std::copy_n(part->phenomena.begin() + src, count, terrain.phenomena.begin() + dst);
             }
         }
     }

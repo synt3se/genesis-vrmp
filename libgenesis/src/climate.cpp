@@ -3,17 +3,23 @@
 #include <algorithm>
 
 namespace genesis {
+namespace {
 
-Climate World::climateAt(int32_t cell) const {
-    const auto& sample = terrain.samples[cell];
+Climate climateFor(const TerrainSample& sample, float elevation, float seaLevel) {
     // Над водой используем высоту поверхности. Перемещение узла берега
     // меняет поправку на высоту, сохраняя оба исходных шума.
-    const float altitude = std::max(0.f, terrain.elevation[cell] - *water.level());
+    const float altitude = std::max(0.f, elevation - seaLevel);
     const float temperature = 14.f + 26.f * sample.temperatureNoise - 32.f * altitude;
     return {
         std::clamp(temperature, Climate::minTemperature, Climate::maxTemperature),
         std::clamp(.5f + .6f * sample.humidityNoise, 0.f, 1.f)
     };
+}
+
+} // namespace
+
+Climate World::climateAt(int32_t cell) const {
+    return climateFor(terrain.samples[cell], terrain.elevation[cell], *water.level());
 }
 
 Biome World::biomeAt(int32_t cell) const {
@@ -41,12 +47,15 @@ Biome World::biomeAt(int32_t cell) const {
     return humidity >= .55f ? Biome::Forest : Biome::Meadow;
 }
 
-bool World::hasSnow(int32_t cell) const {
-    if (terrain.elevation[cell] < .70f || biomeAt(cell) != Biome::Mountain) { return false; }
+CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel) {
+    // Уровень воды известен ещё до разделения водоёмов на моря и озёра.
+    if (elevation <= seaLevel || elevation < .70f) { return {}; }
     // Чем холоднее вершина, тем меньше влаги требуется для сохранения снега.
-    const auto [temperature, humidity] = climateAt(cell);
+    const auto [temperature, humidity] = climateFor(sample, elevation, seaLevel);
     const float minimumHumidity = std::max(.10f, .45f + .08f * (temperature + 2.f));
-    return temperature <= -2.f && humidity >= minimumHumidity;
+    CellPhenomena phenomena;
+    phenomena.set(CellPhenomenon::Snow, temperature <= -2.f && humidity >= minimumHumidity);
+    return phenomena;
 }
 
 } // namespace genesis

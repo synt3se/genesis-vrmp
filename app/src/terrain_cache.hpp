@@ -18,7 +18,7 @@ class TerrainCache {
 public:
     static constexpr int32_t tileSide = 64;
     // До 38 × 38 блоков в окне с запасом при максимальном отдалении.
-    static constexpr std::size_t defaultCapacity = 1536; // 144 МиБ для пяти шумов и высот.
+    static constexpr std::size_t defaultCapacity = 1536; // 156 МиБ для пяти шумов, высот и явлений.
 
     explicit TerrainCache(std::size_t capacity = defaultCapacity);
     TerrainCache(const TerrainCache&) = delete;

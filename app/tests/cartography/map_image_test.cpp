@@ -112,6 +112,8 @@ TEST_CASE("Фильтры климата накладываются на рел�
         {.temperatureNoise = 1.f, .humidityNoise = -1.f}, {},
         {.temperatureNoise = -1.f, .humidityNoise = 1.f}
     };
+    world.terrain.phenomena.resize(3);
+    world.terrain.phenomena[2].set(CellPhenomenon::Snow);
     world.water = WaterBodies(world.size, world.terrain.elevation);
     const VisualMap map{world};
     const auto normal = paintMap(map, {});
@@ -147,7 +149,10 @@ TEST_CASE("Светлая шапка видна только на заснеже
     World world;
     world.size = {2, 1};
     world.terrain.elevation = {1.f, 1.f};
-    world.terrain.samples = {{.temperatureNoise = .9f}, {.temperatureNoise = -.5f}};
+    // У вершин одинаковый климат, различается только сохранённый флаг снега.
+    world.terrain.samples.assign(2, {.temperatureNoise = -.5f});
+    world.terrain.phenomena.resize(2);
+    world.terrain.phenomena[1].set(CellPhenomenon::Snow);
     world.water = WaterBodies(world.size, world.terrain.elevation);
     for (bool threeD : {false, true}) {
         const auto colors = paintMap(VisualMap{world}, {.threeD = threeD});

@@ -25,6 +25,7 @@ void checkFresh(const WorldGenerator& generator) {
     CHECK(world.origin == expected.origin);
     CHECK(world.terrain.elevation == expected.terrain.elevation);
     CHECK(world.terrain.samples == expected.terrain.samples);
+    CHECK(world.terrain.phenomena == expected.terrain.phenomena);
     CHECK(world.water.level() == expected.water.level());
     for (int32_t cell = 0; cell < world.size.area(); ++cell) {
         REQUIRE(world.water.at(cell) == expected.water.at(cell));

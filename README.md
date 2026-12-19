@@ -129,6 +129,12 @@ humidity for snow starts at 45% at −2 °C and falls by eight percentage points
 per degree of cooling, down to 10%. The inspector lists **Горы** and shows **Снежная шапка** separately
 when snow is present. These rules leave the terrain heights unchanged.
 
+Each generated cell has a separate 16-bit `CellPhenomena` field in
+`world.terrain.phenomena[cell]`. A snowy peak keeps its `Biome::Mountain`
+biome and carries the `CellPhenomenon::Snow` flag. Read it with
+`world.phenomenaAt(cell).has(CellPhenomenon::Snow)` or `world.hasSnow(cell)`.
+Multiple flags can coexist. Only snow is generated so far.
+
 ### Editing terrain splines
 
 On a generated map, click **Рельеф → Сплайны рельефа...** to open a separate window.
@@ -182,9 +188,9 @@ the default climate scales and normal 2D mode. Use
 ### Scrolling and caching
 
 The 2D view generates 64 × 64 cell tiles on demand and keeps up to 1536 recently
-used tiles in memory (144 MiB of noise and elevation data). The oldest unused
+used tiles in memory (156 MiB of noise, elevation and phenomena data). The oldest unused
 tiles are evicted first. Changing the seed or noise settings clears the tiles.
-Editing splines reuses the noise and refreshes elevations as tiles are needed.
+Editing splines reuses the noise and refreshes elevations and phenomena as tiles are needed.
 Layer and lighting changes only repaint the map. Nothing is written to disk.
 
 The generator supports cell coordinates from −2³⁰ through 2³⁰ − 1 on each axis.
@@ -197,8 +203,9 @@ in the cache. You can keep panning at every zoom level.
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
   `terrain.cpp` samples five noise fields and applies the height splines to the first
   three. A spline edit reuses all samples. `water_bodies.cpp` classifies seas and
-  lakes. `climate.cpp` derives `World::climateAt`, `World::biomeAt` and `World::hasSnow` from the cached
-  samples, current elevation and water classification.
+  lakes. `climate.cpp` computes climate and biome on demand. Its `terrainPhenomena`
+  function runs alongside height generation so both views and the inspector
+  can read the stored flags directly.
 - `GenerationRequest::origin` gives the signed world coordinates of the first
   cell. Array indices stay local. `app/src/terrain_cache.cpp` combines tiles
   before classifying water and keeps neighboring cells available for shading.
