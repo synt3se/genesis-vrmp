@@ -10,7 +10,9 @@
 namespace genesis {
 namespace {
 
-enum class Field : uint32_t { Continentalness = 0, Erosion = 1000, PeaksValleys = 2000 };
+enum class Field : uint32_t {
+    Continentalness = 0, Erosion = 1000, PeaksValleys = 2000, Temperature = 3000, Humidity = 4000
+};
 
 FastNoiseLite noise(uint64_t seed, Field field, float scaleMeters, int octaves, float gain) {
     const auto base = static_cast<uint32_t>(seed ^ (seed >> 32));
@@ -54,12 +56,16 @@ void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
     const auto continents = noise(request.seed, Field::Continentalness, settings.continentalnessScale, 3, .32f);
     const auto erosion = noise(request.seed, Field::Erosion, settings.erosionScale, 3, .38f);
     const auto peaks = noise(request.seed, Field::PeaksValleys, settings.peaksValleysScale, 4, .45f);
+    const auto temperature = noise(request.seed, Field::Temperature, settings.temperatureScale, 3, .34f);
+    const auto humidity = noise(request.seed, Field::Humidity, settings.humidityScale, 3, .40f);
 
     const auto sample = [&](auto x, auto y) {
         return TerrainSample{
             .continentalness = std::clamp(continents.GetNoise(x, y), -1.f, 1.f),
             .erosion = std::clamp(erosion.GetNoise(x, y) + settings.erosionBias, -1.f, 1.f),
             .peaksValleys = std::clamp(peaks.GetNoise(x, y), -1.f, 1.f),
+            .temperatureNoise = std::clamp(temperature.GetNoise(x, y), -1.f, 1.f),
+            .humidityNoise = std::clamp(humidity.GetNoise(x, y), -1.f, 1.f),
         };
     };
 

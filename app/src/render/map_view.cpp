@@ -301,13 +301,28 @@ int32_t MapView::hoveredCell() const {
     return mouse_ ? localIndex(cellAt(*mouse_)) : -1;
 }
 
-void MapView::drawMinimap(SDL_Renderer* renderer) {
+void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display) {
     if (viewport_.w <= 0 || viewport_.h <= 0) { return; }
     if (camera_.zoom * colors_.width <= viewport_.w + .5f &&
         camera_.zoom * colors_.height <= viewport_.h + .5f) { return; }
 
-    // ImGui меняет фильтр текстуры. Загружаем отдельную копию только при увеличении карты.
-    if (!minimap_ && !upload(renderer, minimap_, colors_)) { return; }
+    if (!minimap_) {
+        // На границе стартовой области в 2D могут находиться озёра и пляжи.
+        // Для этих слоёв берём соседей из кэша, как и для основной карты.
+        const bool needsNeighbors = display.activeMode() == MapMode::Normal &&
+            (display.layer == MapLayer::Terrain || display.layer == MapLayer::Water);
+        if (cache_ && needsNeighbors) {
+            World start;
+            const MapRegion crop{kOceanSpan, kOceanSpan, colors_.width, colors_.height};
+            const GridSize size{crop.width + 2 * kOceanSpan, crop.height + 2 * kOceanSpan};
+            if (!cache_->assemble({-kOceanSpan, -kOceanSpan}, size, start) ||
+                !upload(renderer, minimap_, paintMap(VisualMap{start}, display, crop))) {
+                return;
+            }
+        } else if (!upload(renderer, minimap_, colors_)) {
+            return;
+        }
+    }
     if (minimapSection(camera_, viewport_, minimap_.get(), cache_.has_value())) { autoFit_ = false; }
 }
 

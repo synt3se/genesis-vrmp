@@ -1,0 +1,94 @@
+#include <algorithm>
+#include <array>
+
+#include "generated_world.hpp"
+
+namespace genesis {
+
+TEST_CASE("Климатические шумы независимы от рельефа и друг от друга") {
+    GenerationRequest request{.seed = 42, .origin = {-85, 100}};
+    WorldGenerator generator;
+    REQUIRE_FALSE(generator.generate(request));
+    const World before = generator.world();
+    SUBCASE("Температура") { request.spec.terrain.temperatureScale = 4096.f; }
+    SUBCASE("Влажность") { request.spec.terrain.humidityScale = 640.f; }
+    REQUIRE_FALSE(generator.update(request));
+    const World& after = generator.world();
+    const auto unchanged = [&](float TerrainSample::*field) {
+        return std::ranges::equal(before.terrain.samples, after.terrain.samples, {}, field, field);
+    };
+    CHECK(before.terrain.elevation == after.terrain.elevation);
+    CHECK(unchanged(&TerrainSample::continentalness));
+    CHECK(unchanged(&TerrainSample::erosion));
+    CHECK(unchanged(&TerrainSample::peaksValleys));
+    CHECK(unchanged(&TerrainSample::temperatureNoise) == (request.spec.terrain.temperatureScale == 2048.f));
+    CHECK(unchanged(&TerrainSample::humidityNoise) == (request.spec.terrain.humidityScale == 1280.f));
+    const auto fresh = generatedWorld(request.spec, request.seed, request.origin);
+    CHECK(after.terrain.samples == fresh.terrain.samples);
+    int changed = 0;
+    for (int i = 0; i < before.size.area(); ++i) {
+        REQUIRE(before.water.at(i) == after.water.at(i));
+        changed += before.biomeAt(i) != after.biomeAt(i);
+    }
+    CHECK(changed > 0);
+}
+
+TEST_CASE("Высота охлаждает сушу, глубина не меняет температуру над водой") {
+    World world;
+    world.size = {5, 1};
+    world.terrain.elevation = {.01f, .30f, .40f, .50f, 1.f};
+    world.terrain.samples.resize(5);
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    CHECK(world.climateAt(0) == world.climateAt(1));
+    CHECK(world.climateAt(1).temperature == 14.f);
+    CHECK(world.climateAt(2).temperature == doctest::Approx(10.8f));
+    CHECK(world.climateAt(3).temperature == doctest::Approx(7.6f));
+    CHECK(world.climateAt(2).humidity == .5f);
+    CHECK(world.biomeAt(2) == Biome::Meadow);
+    CHECK(world.biomeAt(4) == Biome::Taiga);
+    world.terrain.samples[4] = {.temperatureNoise = -1.f, .humidityNoise = -1.f};
+    world.terrain.samples[0] = {.temperatureNoise = 1.f, .humidityNoise = 1.f};
+    CHECK(world.climateAt(4) == Climate{Climate::minTemperature, 0.f});
+    CHECK(world.climateAt(0) == Climate{Climate::maxTemperature, 1.f});
+}
+
+TEST_CASE("Водоёмы определяют биом воды, пляж требует берега, болото требует влажной низины") {
+    World world;
+    world.size = {7, 3};
+    world.terrain.elevation.assign(21, .305f);
+    world.terrain.samples.resize(21);
+    world.terrain.elevation[0] = .2f;
+    world.terrain.elevation[12] = .2f;
+    world.terrain.elevation[13] = .4f;
+    world.terrain.elevation[16] = .45f;
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    for (int i : {0, 12, 4, 16}) { world.terrain.samples[i].humidityNoise = .9f; }
+    world.terrain.samples[3] = {.temperatureNoise = .5f, .humidityNoise = -.6f};
+    world.terrain.samples[17] = {.temperatureNoise = -.6f};
+    CHECK(world.biomeAt(0) == Biome::Ocean);
+    CHECK(world.biomeAt(12) == Biome::Lake);
+    CHECK(world.biomeAt(1) == Biome::Beach);
+    CHECK(world.biomeAt(6) == Biome::Beach);
+    CHECK(world.biomeAt(2) == Biome::Meadow);
+    CHECK(world.biomeAt(13) == Biome::Meadow);
+    CHECK(world.biomeAt(3) == Biome::Desert);
+    CHECK(world.biomeAt(4) == Biome::Swamp);
+    CHECK(world.biomeAt(16) == Biome::Forest);
+    CHECK(world.biomeAt(17) == Biome::Taiga);
+}
+
+TEST_CASE("В генерации встречаются все восемь биомов, а вода всегда совпадает с классификацией") {
+    std::array<int, 8> counts{};
+    for (int seed = 0; seed < 8; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        for (int i = 0; i < world.size.area(); ++i) {
+            const auto biome = world.biomeAt(i);
+            ++counts.at(static_cast<std::size_t>(biome));
+            REQUIRE((biome == Biome::Ocean) == world.isOcean(i));
+            REQUIRE((biome == Biome::Lake) == (world.water.at(i) == WaterKind::Lake));
+        }
+    }
+    for (int count : counts) { CHECK(count > 0); }
+}
+
+} // namespace genesis

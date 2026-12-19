@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "genesis/climate.hpp"
 #include "genesis/grid.hpp"
 #include "genesis/terrain_splines.hpp"
 #include "genesis/water_bodies.hpp"
@@ -16,6 +17,8 @@ struct TerrainSample {
     float continentalness = 0.f;
     float erosion = 0.f;  // С учётом смещения, как на входе сплайна.
     float peaksValleys = 0.f;
+    float temperatureNoise = 0.f;
+    float humidityNoise = 0.f;
 
     bool operator==(const TerrainSample&) const = default;
 };
@@ -39,6 +42,9 @@ struct World {
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
     [[nodiscard]] bool isOcean(int32_t cell) const { return water.at(cell) == WaterKind::Ocean; }
+
+    [[nodiscard]] Climate climateAt(int32_t cell) const;
+    [[nodiscard]] Biome biomeAt(int32_t cell) const;
 
     [[nodiscard]] float waterDepthAt(int32_t cell) const {
         // У затопленной клетки на отметке уровня глубина может быть нулевой.

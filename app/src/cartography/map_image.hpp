@@ -3,11 +3,16 @@
 #include <cstdint>
 
 #include "cartography/pixel_image.hpp"
+#include "genesis/climate.hpp"
 #include "map_display.hpp"
 
 namespace genesis {
 
 struct VisualMap;
+
+// Карта и легенда используют одну палитру. Позиция на шкале от 0 до 1.
+[[nodiscard]] Pixel biomeColor(Biome biome);
+[[nodiscard]] Pixel heatmapColor(MapMode mode, float fraction);
 
 // Координаты в клетках относительно левого верхнего угла переданной карты.
 struct MapRegion {

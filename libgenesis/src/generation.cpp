@@ -83,6 +83,8 @@ std::optional<InputError> validateWorldSpec(const WorldSpec& spec) {
     check("terrain.erosionScale", terrain.erosionScale, limits::erosionScale);
     check("terrain.peaksValleysScale", terrain.peaksValleysScale, limits::peaksValleysScale);
     check("terrain.erosionBias", terrain.erosionBias, limits::erosionBias);
+    check("terrain.temperatureScale", terrain.temperatureScale, limits::temperatureScale);
+    check("terrain.humidityScale", terrain.humidityScale, limits::humidityScale);
     if (error) { return error; }
     return validateSplines(terrain.splines);
 }

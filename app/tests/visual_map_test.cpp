@@ -20,7 +20,7 @@ TEST_CASE("Отметка берега в легенде остаётся общ
     }
 }
 
-TEST_CASE("Снимок и исходная карта одинаково отображают рельеф, высоты и водоёмы") {
+TEST_CASE("Снимок сохраняет высоты и водоёмы, но не содержит климата для окраски биомов") {
     GenerationRequest request;
     request.spec.width = 42;
     request.spec.height = 65;
@@ -37,11 +37,18 @@ TEST_CASE("Снимок и исходная карта одинаково ото
         snapshot.water.push_back(world.water.at(i));
         snapshot.depths.push_back(world.waterDepthAt(i));
     }
-    for (auto layer : {MapLayer::Terrain, MapLayer::Elevation, MapLayer::Water}) {
+    for (auto layer : {MapLayer::Elevation, MapLayer::Water}) {
         const auto generated = paintMap(VisualMap{world}, {.layer = layer});
         const auto loaded = paintMap(VisualMap{snapshot}, {.layer = layer});
         REQUIRE_FALSE(generated.pixels.empty());
         CHECK(generated.pixels == loaded.pixels);
+    }
+    const VisualMap legacy{snapshot};
+    const auto relief = paintMap(legacy, {});
+    REQUIRE(relief.valid());
+    CHECK(relief.pixels != paintMap(VisualMap{world}, {}).pixels);
+    for (auto mode : {MapMode::Temperature, MapMode::Humidity}) {
+        CHECK_FALSE(paintMap(legacy, {.mode2D = mode}).valid());
     }
 }
 

@@ -11,10 +11,13 @@ struct TerrainSettings {
     float peaksValleysScale = 896.f;
     float erosionBias = 0.f;
     TerrainSplines splines{};
+    float temperatureScale = 2048.f;
+    float humidityScale = 1280.f;
 
     [[nodiscard]] bool sameNoise(const TerrainSettings& other) const {
         return continentalnessScale == other.continentalnessScale && erosionScale == other.erosionScale &&
-               peaksValleysScale == other.peaksValleysScale && erosionBias == other.erosionBias;
+               peaksValleysScale == other.peaksValleysScale && erosionBias == other.erosionBias &&
+               temperatureScale == other.temperatureScale && humidityScale == other.humidityScale;
     }
 
     bool operator==(const TerrainSettings&) const = default;

@@ -103,6 +103,53 @@ TEST_CASE("Снимок без полей шума не подменяет их 
     CHECK(paintMap(VisualMap{snapshot}, {.layer = MapLayer::Erosion}).pixels.empty());
 }
 
+TEST_CASE("Тепловые карты используют шкалу легенды на суше и над водой, только в 2D") {
+    World world;
+    world.size = {3, 1};
+    world.terrain.elevation = {.1f, .425f, 1.f};
+    world.terrain.samples = {
+        {.temperatureNoise = 1.f, .humidityNoise = -1.f}, {},
+        {.temperatureNoise = -1.f, .humidityNoise = 1.f}
+    };
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    const VisualMap map{world};
+    const auto normal = paintMap(map, {});
+    REQUIRE(normal.valid());
+    for (auto mode : {MapMode::Temperature, MapMode::Humidity}) {
+        MapDisplay display{.mode2D = mode};
+        const auto image = paintMap(map, display);
+        REQUIRE(image.valid());
+        const bool temp = mode == MapMode::Temperature;
+        CHECK(image.pixels[0] == heatmapColor(mode, temp ? 1.f : 0.f));
+        CHECK(image.pixels[1] == heatmapColor(mode, .5f));
+        CHECK(image.pixels[2] == heatmapColor(mode, temp ? 0.f : 1.f));
+        CHECK(image.pixels[0] != image.pixels[2]);
+        CHECK(mapPadding(display, .3f) == 0);
+        display.threeD = true;
+        CHECK(paintMap(map, display).pixels == normal.pixels);
+        display.threeD = false;
+        display.layer = MapLayer::Elevation;
+        display.style.ambient = 1.f;
+        CHECK(paintMap(map, display).pixels == image.pixels);
+    }
+}
+
+TEST_CASE("На обычной карте биомы различаются при одной высоте и одинаковом освещении") {
+    World world;
+    world.size = {4, 1};
+    world.terrain.elevation.assign(4, .305f);
+    world.terrain.samples = {{}, {.humidityNoise = .2f}, {.temperatureNoise = -.9f},
+                             {.temperatureNoise = .8f, .humidityNoise = -.8f}};
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    const auto image = paintMap(VisualMap{world}, {});
+    REQUIRE(image.valid());
+    for (std::size_t i = 0; i < image.pixels.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            CHECK(image.pixels[i] != image.pixels[j]);
+        }
+    }
+}
+
 TEST_CASE("Сохранённая глубина озера задаёт его цвет даже выше уровня моря") {
     Snapshot map;
     map.width = 3;

@@ -1,6 +1,6 @@
 # Genesis
 
-Генератор строит рельеф, моря и озёра по заданному seed.
+Генератор строит рельеф, водоёмы, климат и биомы по заданному seed.
 
 ## Building
 
@@ -64,7 +64,8 @@ valleys. Increase **сдвиг эрозии** to expand inland plains while keep
 
 Toggle **3D** at the top of the sidebar. Both views share the same height field and
 let you inspect continentalness, erosion, and peaks and valleys (P&V) as separate layers.
-Click a cell to see its center in meters and all three noise values.
+Hover or click a cell to see its center in meters, terrain noise values, biome,
+air temperature and humidity.
 Changing the terrain controls updates the preview and preserves the camera.
 The **масштаб Z** slider adjusts vertical exaggeration and shading for display only.
 Use **Сетка** for a wireframe overlay. The **Высоты** layer reveals the ground under water,
@@ -83,8 +84,40 @@ preview, water connected to the edge of the preview counts as sea.
 
 Run `build/genesis --map assets/demo/seed42.txt` to view the bundled snapshot.
 The viewer reads terrain and water from `GENESIS_VISUAL_MAP 2` files and ignores
-other surface details and river segments. These files lack the three noise fields,
+other surface details and river segments. These files lack the noise fields,
 so their layer menu shows only terrain, heights, and water.
+
+### Climate and biomes
+
+On generated 2D maps, use the radio buttons at the top of the sidebar.
+
+| Mode | What it shows |
+| --- | --- |
+| **Обычная карта** | Shaded biomes and water depth. Expand **Биомы** for the color key. The dropdown also provides the terrain and noise layers. |
+| **Температура** | Air temperature from −20 to +40 °C, blue to red |
+| **Влажность** | Humidity from 0 to 100%, brown to blue |
+
+Heatmaps use the same scales everywhere, including over water. Switching modes
+keeps the camera and reuses the noise samples. Switching to 3D shows the selected
+terrain layer and returning to 2D restores the last mode.
+
+Under **Рельеф**, **температура** (2048 m) and **влажность** (1280 m) set the size
+of warm or cold regions and wet or dry regions independently. Larger scales spread
+features farther apart. Neither slider changes the heights or the shoreline.
+
+The generator calculates air temperature from the temperature noise and subtracts
+3.2 °C per 0.1 elevation above the water surface. Humidity comes from its own noise.
+Both are procedural values. The first matching rule determines the biome.
+
+| Biome | Rule |
+| --- | --- |
+| Ocean or lake | Use the water classification for the current view |
+| Swamp | At most 0.012 above water, warmer than 5 °C and at least 76% humidity |
+| Beach | At most 0.010 above water with water in one of the eight adjacent cells |
+| Taiga | 5 °C or colder |
+| Desert | At least 18 °C and below 32% humidity |
+| Forest | At least 55% humidity |
+| Meadow | Remaining dry land |
 
 ### Editing terrain splines
 
@@ -121,9 +154,9 @@ Press Enter to confirm or Escape to cancel. To try the import, open
 [`assets/demo/terrain-settings.txt`](assets/demo/terrain-settings.txt) for the default
 terrain with seed 42.
 
-The `GENESIS_SETTINGS 1` text format stores the seed, grid dimensions, three noise
+The `GENESIS_SETTINGS 2` text format stores the seed, grid dimensions, five noise
 scales, erosion bias, every spline knot and height, and the layer, 3D, wireframe,
-vertical scale and lighting controls. In `heights`, each group of five rows belongs
+2D mode, vertical scale and lighting controls. In `heights`, each group of five rows belongs
 to one continentalness knot. Rows run in erosion order and columns in P&V order.
 The coast knot determines the water surface. Camera position, selection and undo
 history stay local to the session.
@@ -131,13 +164,14 @@ history stay local to the session.
 Import validates the entire file before updating the map and any open spline editor.
 If validation fails, the dialog reports the affected field and the current map stays
 unchanged. Settings are available only for generated maps. Use `--map` for v2 snapshots.
-Older presets retain their saved dimensions, noise scales and splines. Use
+Version 1 presets retain their saved dimensions, terrain noise scales and splines.
+They load with default climate scales and normal 2D mode. Use
 **Сбросить настройки** in the main window to try the new defaults with the same seed.
 
 ### Scrolling and caching
 
-The 2D view generates 64 × 64 cell tiles on demand and keeps up to 2048 recently
-used tiles in memory (128 MiB of noise and elevation data). The oldest unused
+The 2D view generates 64 × 64 cell tiles on demand and keeps up to 1536 recently
+used tiles in memory (144 MiB of noise and elevation data). The oldest unused
 tiles are evicted first. Changing the seed or noise settings clears the tiles.
 Editing splines reuses the noise and refreshes elevations as tiles are needed.
 Layer and lighting changes only repaint the map. Nothing is written to disk.
@@ -150,8 +184,10 @@ in the cache. You can keep panning at every zoom level.
 ## Developing
 
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
-  `terrain.cpp` samples the three noise fields and applies the splines. A spline edit
-  reuses those samples. `water_bodies.cpp` classifies seas and lakes.
+  `terrain.cpp` samples five noise fields and applies the height splines to the first
+  three. A spline edit reuses all samples. `water_bodies.cpp` classifies oceans and
+  lakes. `climate.cpp` derives `World::climateAt` and `World::biomeAt` from the cached
+  samples, current elevation and water classification.
 - `GenerationRequest::origin` gives the signed world coordinates of the first
   cell. Array indices stay local. `app/src/terrain_cache.cpp` combines tiles
   before classifying water and keeps neighboring cells available for shading.

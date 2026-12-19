@@ -33,6 +33,8 @@ inline constexpr Range<float> continentalnessScale{1024.f, 8192.f};
 inline constexpr Range<float> erosionScale{512.f, 4096.f};
 inline constexpr Range<float> peaksValleysScale{160.f, 2048.f};
 inline constexpr Range<float> erosionBias{-.60f, .60f};
+inline constexpr Range<float> temperatureScale{512.f, 8192.f};
+inline constexpr Range<float> humidityScale{256.f, 4096.f};
 
 } // namespace limits
 } // namespace genesis

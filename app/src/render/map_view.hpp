@@ -19,7 +19,7 @@ public:
     VisualMap activeMap(const VisualMap& base) const;
     void setViewport(const SDL_FRect& area);
     void draw(SDL_Renderer* renderer);
-    void drawMinimap(SDL_Renderer* renderer);
+    void drawMinimap(SDL_Renderer* renderer, const MapDisplay& display);
 
     void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
     void clearHover() { mouse_.reset(); }

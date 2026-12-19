@@ -3,6 +3,7 @@
 namespace genesis {
 
 enum class MapLayer { Terrain, Elevation, Water, Continentalness, Erosion, PeaksValleys };
+enum class MapMode { Normal, Temperature, Humidity };
 
 struct MapStyle {
     float reliefExaggeration = 30.0f;
@@ -16,6 +17,9 @@ struct MapDisplay {
     MapStyle style{};
     bool threeD = false;
     bool wireframe = false;
+    MapMode mode2D = MapMode::Normal;
+
+    [[nodiscard]] MapMode activeMode() const { return threeD ? MapMode::Normal : mode2D; }
 };
 
 } // namespace genesis

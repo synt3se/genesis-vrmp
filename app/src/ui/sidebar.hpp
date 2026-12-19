@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include "genesis/climate.hpp"
+
 namespace genesis {
 
 struct MapDisplay;
@@ -27,6 +29,7 @@ GenerationActions generationSection(GenerationRequest& request);
 void viewSection(MapDisplay& display, const TerrainSplines* splines);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);
+void biomeLabel(Biome biome);
 void waterLegend();
 void elevationLegend(std::optional<float> level);
 void inspectorSection(const VisualMap& map, int32_t selectedCell);

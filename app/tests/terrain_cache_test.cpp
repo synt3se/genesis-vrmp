@@ -37,6 +37,8 @@ TEST_CASE("Изменения сплайнов используют шумы, с
     REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
     REQUIRE(cache.size() == 2);
     const auto original = world.terrain;
+    const auto originalColors = paintMap(VisualMap{world}, {.mode2D = MapMode::Temperature});
+    const auto originalHumidity = paintMap(VisualMap{world}, {.mode2D = MapMode::Humidity});
     CHECK_FALSE(cache.configure(42, settings));
     settings.splines.setHeight(3, 0, 0, .28f);
     CHECK(cache.configure(42, settings));
@@ -46,6 +48,8 @@ TEST_CASE("Изменения сплайнов используют шумы, с
     CHECK(world.terrain.samples == original.samples);
     CHECK(world.terrain.elevation != original.elevation);
     CHECK(world.water.level() == .28f);
+    CHECK(paintMap(VisualMap{world}, {.mode2D = MapMode::Temperature}).pixels != originalColors.pixels);
+    CHECK(paintMap(VisualMap{world}, {.mode2D = MapMode::Humidity}).pixels == originalHumidity.pixels);
 
     CHECK(cache.configure(43, settings));
     CHECK(cache.size() == 0);
@@ -80,6 +84,30 @@ TEST_CASE("При заполнении кэша вытесняется давн�
     CHECK(load(64) == previous);
     CHECK(cache.generatedTiles() == 4);
     CHECK_FALSE(cache.assemble({limits::cellCoordinate.max, 0}, {2, 1}, world));
+}
+
+TEST_CASE("Кэш сохраняет климат при прокрутке и сбрасывает шумы при смене масштаба климата") {
+    TerrainCache cache;
+    TerrainSettings settings;
+    cache.configure(42, settings);
+    World first, second;
+    REQUIRE(cache.assemble({-61, -33}, {96, 96}, first));
+    const auto generated = cache.generatedTiles();
+    REQUIRE(cache.assemble({-53, -25}, {80, 80}, second));
+    CHECK(cache.generatedTiles() == generated);
+    for (auto mode : {MapMode::Temperature, MapMode::Humidity}) {
+        MapDisplay display{.mode2D = mode};
+        const auto crop = paintMap(VisualMap{first}, display, {8, 8, 80, 80});
+        REQUIRE(crop.valid());
+        CHECK(crop.pixels == paintMap(VisualMap{second}, display).pixels);
+    }
+    SUBCASE("Температура") { settings.temperatureScale = 1024.f; }
+    SUBCASE("Влажность") { settings.humidityScale = 512.f; }
+    CHECK(cache.configure(42, settings));
+    CHECK(cache.size() == 0);
+    REQUIRE(cache.assemble(first.origin, first.size, second));
+    CHECK(first.terrain.elevation == second.terrain.elevation);
+    CHECK(first.terrain.samples != second.terrain.samples);
 }
 
 TEST_CASE("Сдвиг окна сохраняет подсветку и тип водоёмов на общей части карты") {

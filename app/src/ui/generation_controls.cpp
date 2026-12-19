@@ -27,6 +27,10 @@ bool terrainControls(TerrainSettings& t) {
     ImGui::SetItemTooltip("Размер областей с разной прочностью грунта.");
     changed |= slider("пики и долины", t.peaksValleysScale, limits::peaksValleysScale);
     ImGui::SetItemTooltip("При большем масштабе вершины и долины расположены дальше друг от друга.");
+    changed |= slider("температура", t.temperatureScale, limits::temperatureScale);
+    ImGui::SetItemTooltip("Чем больше масштаб, тем шире тёплые и холодные области.");
+    changed |= slider("влажность", t.humidityScale, limits::humidityScale);
+    ImGui::SetItemTooltip("Чем больше масштаб, тем шире влажные и сухие области.");
     changed |= slider("сдвиг эрозии", t.erosionBias, limits::erosionBias, "%+.2f");
     ImGui::SetItemTooltip("Чем выше эрозия, тем слабее грунт и тем ниже горы.");
     ImGui::PopItemWidth();

@@ -134,7 +134,8 @@ void App::drawControls() {
 
     const auto previous = display_;
     display_ = settings.display;
-    const bool displayChanged = previous.layer != display_.layer || previous.style != display_.style;
+    const bool displayChanged = previous.layer != display_.layer || previous.style != display_.style ||
+                                previous.activeMode() != display_.activeMode();
     if (actions.changed) {
         const bool splinesChanged = generator->request().spec.terrain.splines != request.spec.terrain.splines;
         if (!regenerate(request, displayChanged)) {
@@ -161,7 +162,7 @@ void App::drawMap() {
     if (sidebarOpen) { drawControls(); }
 
     // Заимствуем данные после всех изменений генератора в этом кадре.
-    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer); }
+    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer, display_); }
     const auto base = map();
     if (!mapView_.prepareView(renderer, base, display_)) {
         error_ = display_.threeD ? "Не удалось показать 3D." : "Не удалось загрузить участок карты.";
@@ -173,9 +174,9 @@ void App::drawMap() {
     const auto current = mapView_.activeMap(base);
     if (sidebarOpen) {
         inspectorSection(current, mapView_.selectedCell());
-        if (display_.layer == MapLayer::Elevation) {
+        if (display_.activeMode() == MapMode::Normal && display_.layer == MapLayer::Elevation) {
             elevationLegend(current.level);
-        } else if (display_.layer == MapLayer::Water) {
+        } else if (display_.activeMode() == MapMode::Normal && display_.layer == MapLayer::Water) {
             waterLegend();
         }
     }

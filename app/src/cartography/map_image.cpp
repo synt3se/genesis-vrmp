@@ -19,11 +19,36 @@ struct ColorStop {
     Pixel color;
 };
 
-// Обе шкалы начинаются у береговой линии. В воде растёт глубина, на суше - высота.
+// Шкалы глубины начинаются у береговой линии.
 constexpr ColorStop kWater[] = {
     {0.00f, {104, 178, 204, 255}},
     {0.35f, {56, 128, 178, 255}},
     {1.00f, {22, 54, 104, 255}}
+};
+
+constexpr ColorStop kLake[] = {
+    {0.00f, {116, 210, 199, 255}},
+    {0.35f, {48, 159, 174, 255}},
+    {1.00f, {23, 91, 126, 255}}
+};
+
+constexpr ColorStop kTemperature[] = {
+    {0.00f, {43, 42, 116, 255}},
+    {0.20f, {51, 112, 193, 255}},
+    {1.f / 3, {125, 199, 231, 255}},
+    {0.50f, {238, 245, 220, 255}},
+    {2.f / 3, {255, 207, 102, 255}},
+    {5.f / 6, {237, 98, 53, 255}},
+    {1.00f, {148, 24, 55, 255}}
+};
+
+constexpr ColorStop kHumidity[] = {
+    {0.00f, {152, 74, 35, 255}},
+    {0.25f, {231, 172, 92, 255}},
+    {0.50f, {242, 240, 197, 255}},
+    {0.70f, {97, 199, 190, 255}},
+    {0.85f, {34, 128, 167, 255}},
+    {1.00f, {31, 57, 118, 255}}
 };
 
 constexpr ColorStop kLand[] = {
@@ -115,6 +140,7 @@ float terrainShade(const VisualMap& map, int32_t cell, const MapStyle& style) {
 }
 
 Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style, int32_t reach) {
+    const auto* world = map.generatedWorld();
     const float height = map.elevation[cell];
     const float sea = map.level.value_or(0.0f);
 
@@ -122,12 +148,19 @@ Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style, in
     float shade = 1.0f;
     if (map.isWater(cell)) {
         const float depth = sea > 0.0f ? map.waterDepthAt(cell) / sea : 0.0f;
-        base = sampleGradient(kWater, depth);
+        base = world && !map.isOcean(cell) ? sampleGradient(kLake, depth) : sampleGradient(kWater, depth);
         shade = waterShade(map, cell, style, reach);
     } else {
         const float altitude = sea < 1.0f ? (height - sea) / (1.0f - sea) : 0.0f;
         base = sampleGradient(kLand, altitude);
         shade = terrainShade(map, cell, style);
+        if (world) {
+            // На равнинах преобладает цвет биома, к вершинам проявляется шкала высот.
+            const float relief = .18f + .82f * altitude * altitude;
+            base = mixRgb(biomeColor(world->biomeAt(cell)), base, relief);
+            // Более влажные участки темнее даже внутри одного биома.
+            shade *= 1.f - .12f * world->terrain.samples[cell].humidityNoise;
+        }
     }
     return {channel(base[0] * shade), channel(base[1] * shade), channel(base[2] * shade), 255};
 }
@@ -176,8 +209,31 @@ PixelImage paintNoise(const VisualMap& map, MapRegion region, PreviousImage prev
 
 } // namespace
 
+Pixel biomeColor(Biome biome) {
+    switch (biome) {
+    case Biome::Lake: return kLake[1].color;
+    case Biome::Ocean: return kWater[1].color;
+    case Biome::Meadow: return {163, 196, 106, 255};
+    case Biome::Forest: return {61, 133, 77, 255};
+    case Biome::Beach: return {249, 226, 161, 255};
+    case Biome::Swamp: return {112, 133, 67, 255};
+    case Biome::Desert: return {222, 164, 87, 255};
+    case Biome::Taiga: return {58, 103, 105, 255};
+    }
+    return {};
+}
+
+Pixel heatmapColor(MapMode mode, float fraction) {
+    switch (mode) {
+    case MapMode::Temperature: return sampleGradient(kTemperature, fraction);
+    case MapMode::Humidity: return sampleGradient(kHumidity, fraction);
+    case MapMode::Normal: return {};
+    }
+    return {};
+}
+
 int32_t mapPadding(const MapDisplay& display, float seaLevel) {
-    if (display.layer != MapLayer::Terrain) { return 0; }
+    if (display.activeMode() != MapMode::Normal || display.layer != MapLayer::Terrain) { return 0; }
     return std::max<int32_t>(1, shadowReach(display.style, seaLevel));
 }
 
@@ -192,8 +248,21 @@ PixelImage paintMap(const VisualMap& map, const MapDisplay& display, MapRegion r
         return {};
     }
     if (previous.image && !previous.image->valid()) { previous = {}; }
+    const auto mode = display.activeMode();
+    const auto* world = map.generatedWorld();
+    const bool hasClimate = world && map.level && world->terrain.samples.size() == map.elevation.size();
+    if (mode != MapMode::Normal) {
+        if (!hasClimate) { return {}; }
+        return paintCells(map, region, previous, [&](int32_t cell) {
+            const auto climate = world->climateAt(cell);
+            const float fraction = mode == MapMode::Humidity ? climate.humidity :
+                (climate.temperature - Climate::minTemperature) / (Climate::maxTemperature - Climate::minTemperature);
+            return heatmapColor(mode, fraction);
+        });
+    }
     switch (display.layer) {
     case MapLayer::Terrain: {
+        if (world && !hasClimate) { return {}; }
         const int32_t reach = shadowReach(display.style, map.level.value_or(0.f));
         return paintCells(map, region, previous, [&](int32_t cell) {
             return terrainColor(map, cell, display.style, reach);

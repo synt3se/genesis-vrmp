@@ -1,7 +1,8 @@
 genesis_inc = include_directories('include')
 threads_dep = dependency('threads')
 genesis_lib = static_library('libgenesis',
-                             'src/generation.cpp', 'src/cell_workers.cpp', 'src/terrain.cpp', 'src/water_bodies.cpp',
+                             'src/generation.cpp', 'src/cell_workers.cpp', 'src/terrain.cpp',
+                             'src/climate.cpp', 'src/water_bodies.cpp',
                              name_prefix : '',
                              dependencies : threads_dep,
                              include_directories : [genesis_inc, third_inc],

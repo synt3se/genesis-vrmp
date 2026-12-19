@@ -18,10 +18,20 @@ void cellDetails(const VisualMap& map, int32_t cell) {
     if (world) {
         ImGui::Text("Центр (%lld, %lld) м", static_cast<long long>(cellCenterMeters(x)),
                     static_cast<long long>(cellCenterMeters(y)));
+        ImGui::TextUnformatted("Биом");
+        ImGui::SameLine();
+        biomeLabel(world->biomeAt(cell));
+        const auto climate = world->climateAt(cell);
+        ImGui::Text("Температура %+.1f °C", climate.temperature);
+        ImGui::Text("Влажность %.1f %%", climate.humidity * 100.f);
     }
     ImGui::Text("Высота %.3f", map.elevation[cell]);
     if (map.isWater(cell)) {
-        ImGui::Text("%s · глубина %.3f", map.isOcean(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
+        if (world) {
+            ImGui::Text("Глубина %.3f", map.waterDepthAt(cell));
+        } else {
+            ImGui::Text("%s · глубина %.3f", map.isOcean(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
+        }
     }
     if (!world) { return; }
     const auto& sample = world->terrain.samples[cell];
@@ -47,11 +57,11 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     }
     if (world->isWater(selectedCell)) {
         if (const auto span = world->water.oceanSpan()) {
-            ImGui::TextWrapped("В 2D море занимает не менее %d клеток в ширину или высоту.", span);
+            ImGui::TextWrapped("В 2D океан занимает не менее %d клеток в ширину или высоту.", span);
             return;
         }
         ImGui::TextWrapped("%s", world->isOcean(selectedCell)
-            ? "Море соединено с краем карты через соседние по стороне клетки воды."
+            ? "Океан соединён с краем карты через соседние по стороне клетки воды."
             : "У озера нет выхода к краю карты по воде.");
     }
 }
