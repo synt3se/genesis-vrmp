@@ -15,6 +15,7 @@ subdir('libgenesis')
 subdir('app')
 
 if sdl3_dep.found()
+    subdir('assets/map-symbols')
     subdir('third_party')
     executable('genesis', app_sources, include_directories : app_private_inc,
                dependencies : [genesis_dep, imgui_dep])
