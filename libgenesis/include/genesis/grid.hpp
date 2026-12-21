@@ -5,10 +5,26 @@
 
 namespace genesis {
 
+inline constexpr int32_t kCellSizeMeters = 16;
+
+constexpr int64_t cellCenterMeters(int32_t coordinate) {
+    return int64_t{coordinate} * kCellSizeMeters + kCellSizeMeters / 2;
+}
+
+// Глобальные координаты верхней левой клетки. Индексы в массивах остаются локальными.
+struct GridOrigin {
+    int32_t x = 0;
+    int32_t y = 0;
+
+    bool operator==(const GridOrigin&) const = default;
+};
+
 struct GridSize {
     int32_t width = 0;
     int32_t height = 0;
 
+    [[nodiscard]] constexpr int32_t widthMeters() const { return width * kCellSizeMeters; }
+    [[nodiscard]] constexpr int32_t heightMeters() const { return height * kCellSizeMeters; }
     [[nodiscard]] constexpr int32_t area() const { return width * height; }
 };
 
@@ -29,7 +45,7 @@ constexpr bool inBounds(int32_t x, int32_t y, int32_t w, int32_t h) {
     return x >= 0 && y >= 0 && x < w && y < h;
 }
 
-// За краем карты возвращаем -1. При равном влиянии озер порядок выбирает первый источник.
+// За краем карты возвращаем -1.
 constexpr std::array<int32_t, 4> neighbors4(GridSize size, int32_t cell) {
     const int32_t x = cellX(cell, size.width);
     const int32_t y = cellY(cell, size.width);

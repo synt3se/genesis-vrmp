@@ -1,149 +1,140 @@
 #include <algorithm>
-#include <array>
-#include <cstddef>
-#include <variant>
-
-#include "doctest.h"
+#include <cstdlib>
+#include <set>
+#include <utility>
 
 #include "generated_world.hpp"
-#include "../src/pipeline.hpp"
+#include "genesis/settlements.hpp"
 
 namespace genesis {
+namespace {
 
-TEST_CASE("Деревни получают разные имена и сохраняют расстояние в шесть клеток") {
-    WorldSpec spec;
-    spec.cityCount = 10;
-    const auto world = generatedWorld(spec, 42);
-    REQUIRE(world.cities.size() == 10);
-    REQUIRE(world.settlements.size() == world.cities.size());
-    for (std::size_t i = 0; i < world.cities.size(); ++i) {
-        const auto cell = world.cities[i];
-        const auto& village = world.settlements[i];
-        CHECK_FALSE(world.isWater(cell));
-        CHECK_FALSE(world.hydro.isRiver(cell));
-        CHECK(world.biomeAt(cell) != Biome::Mountain);
-        CHECK(world.biomeAt(cell) != Biome::Snow);
-        CHECK_FALSE(village.name.empty());
-        REQUIRE(village.event != kNoEvent);
-        const auto& event = world.log.events()[village.event];
-        const auto* rule = std::get_if<SettlementFounded>(&event.data);
-        REQUIRE(rule);
-        CHECK(rule->cell == cell);
-        REQUIRE_FALSE(event.because.empty());
-        CHECK(event.because.front() == world.log.groundEventAt(cell));
-        const int32_t w = world.size.width;
-        for (std::size_t j = 0; j < i; ++j) {
-            CHECK(village.name != world.settlements[j].name);
-            const auto dx = cellX(cell, w) - cellX(world.cities[j], w);
-            const auto dy = cellY(cell, w) - cellY(world.cities[j], w);
-            CHECK(dx * dx + dy * dy >= 36);
+// Независимый обход от всей деревни до ближайших полей и леса.
+void checkAccess(const World& world, const Settlement& village) {
+    std::vector<int> distance(world.size.area(), -1);
+    auto queue = village.cells;
+    for (int i : queue) { distance[i] = 0; }
+    int field = 21, timber = 21;
+    for (std::size_t p = 0; p < queue.size(); ++p) {
+        const int i = queue[p];
+        const auto resource = world.potentialResourceAt(i);
+        if (resource == Resource::Grain) { field = std::min(field, distance[i]); }
+        if (resource == Resource::Timber) { timber = std::min(timber, distance[i]); }
+        if (distance[i] == 20) { continue; }
+        for (int next : neighbors4(world.size, i)) {
+            if (next < 0 || distance[next] >= 0 || world.isWater(next) || world.hydro.isRiver(next)) { continue; }
+            distance[next] = distance[i] + 1;
+            queue.push_back(next);
         }
+    }
+    REQUIRE(field <= 10);
+    REQUIRE(timber <= 20);
+    REQUIRE(village.field >= 0);
+    REQUIRE(village.field < world.size.area());
+    REQUIRE(village.timber >= 0);
+    REQUIRE(village.timber < world.size.area());
+    CHECK(world.potentialResourceAt(village.field) == Resource::Grain);
+    CHECK(world.potentialResourceAt(village.timber) == Resource::Timber);
+    CHECK(distance[village.field] == field);
+    CHECK(distance[village.timber] == timber);
+    CHECK(village.fieldSteps == field);
+    CHECK(village.timberSteps == timber);
+}
+
+} // namespace
+
+TEST_CASE("Деревни занимают связные ровные луга вблизи полей и леса") {
+    auto world = generatedWorld({}, 42);
+    const auto original = world.settlements;
+    REQUIRE(original.size() == 1);
+    placeSettlements(world);
+    CHECK(world.settlements == original);
+    for (const auto& village : original) {
+        REQUIRE(village.center >= 0);
+        REQUIRE(village.center < world.size.area());
+        const int x = cellX(village.center, world.size.width);
+        const int y = cellY(village.center, world.size.width);
+        for (int axis : {x, y}) {
+            CHECK(axis >= 9);
+            CHECK(axis < kDistrictSide - 9);
+        }
+        std::set<int> remaining(village.cells.begin(), village.cells.end());
+        REQUIRE(remaining.size() == village.cells.size());
+        REQUIRE(remaining.erase(village.center) == 1);
+        std::vector<int> queue{village.center};
+        float low = 1.f, high = 0.f;
+        int radius = 0;
+        for (std::size_t p = 0; p < queue.size(); ++p) {
+            const int i = queue[p];
+            REQUIRE(world.biomeAt(i) == Biome::Meadow);
+            REQUIRE_FALSE(world.hydro.isRiver(i));
+            REQUIRE(world.potentialResourceAt(i) == Resource::None);
+            low = std::min(low, world.terrain.elevation[i]);
+            high = std::max(high, world.terrain.elevation[i]);
+            radius = std::max({radius, std::abs(cellX(i, world.size.width) - x),
+                               std::abs(cellY(i, world.size.width) - y)});
+            for (int next : neighbors4(world.size, i)) {
+                if (next >= 0 && remaining.erase(next)) { queue.push_back(next); }
+            }
+        }
+        REQUIRE(remaining.empty());
+        CHECK(high - low <= .010f);
+        CHECK(radius == 3);
+        CHECK(village.cells.size() < static_cast<std::size_t>((2 * radius + 1) * (2 * radius + 1)));
+        checkAccess(world, village);
     }
 }
 
-TEST_CASE("Запасы учитывают участки один раз, рыбу с берега и преграду в виде русла") {
-    World world;
-    world.size = {11, 11};
-    const int32_t n = world.size.area();
-    const auto cell = [](int32_t x, int32_t y) { return idx(x, y, 11); };
-    const int32_t center = cell(5, 5);
-    world.terrain.elevation.assign(n, .5f);
-    world.terrain.elevation[cell(1, 6)] = 0;
-    world.water = WaterBodies(world.size, world.terrain.elevation, .01);
-    world.biomes.ground.assign(n, Biome::Mountain);
-    world.biomes.ground[center] = Biome::Grassland;
-    world.biomes.snow.assign(n, 0);
-    world.land.slope.assign(n, 0);
-    world.hydro.downstream.assign(n, -1);
-    world.hydro.channel.resize(n);
-    world.log = CausalLog(n);
-    world.log.append(GroundChosen{center, GroundRule::Grassland});
-    for (int32_t y = 4; y <= 6; ++y) {
-        const int32_t river = cell(6, y);
-        world.hydro.downstream[river] = cell(6, y + 1);
-        world.hydro.channel[river] = 1;
-        world.log.append(RiverFormed{river, cell(6, y + 1), 45.0});
-    }
-    world.resource.assign(n, Resource::None);
-    world.patch.assign(n, -1);
-    const auto deposit = [&](int32_t c, Resource kind, int32_t patch) {
-        world.resource[c] = kind;
-        world.patch[c] = patch;
-        world.log.append(ResourceFound{c, kind});
-    };
-    deposit(cell(5, 3), Resource::Ore, cell(5, 3));
-    deposit(cell(5, 4), Resource::Ore, cell(5, 3));
-    deposit(cell(7, 5), Resource::Ore, cell(7, 5));
-    deposit(cell(1, 6), Resource::Fish, cell(1, 6));
-
-    const WorldSpec spec;
-    GenContext context{spec};
-    context.land = world.log.append(LandAssessed{});
-    SettlementStage{}.apply(world, context);
-    REQUIRE(world.settlements.size() == 1);
-    const auto& village = world.settlements.front();
-    CHECK(village.stock[static_cast<std::size_t>(Resource::Ore)] == 1);
-    CHECK(village.stock[static_cast<std::size_t>(Resource::Fish)] == 1);
-    const auto& event = world.log.events()[village.event];
-    const auto& rule = std::get<SettlementFounded>(event.data);
-    CHECK(rule.water == 1.0f);
-    CHECK(rule.crossing == 1.0f);
-    CHECK(rule.resources == doctest::Approx(2.0 / 3.0));
-    CHECK(rule.score == doctest::Approx(.75 + .25 * 2.0 / 3.0));
-    const auto blocked = world.log.resourceEventAt(cell(7, 5));
-    CHECK(std::find(event.because.begin(), event.because.end(), blocked) == event.because.end());
-}
-
-TEST_CASE("На полностью затопленной карте нет мест для деревень") {
-    WorldSpec spec;
-    spec.waterFraction = 1.0;
-    const auto world = generatedWorld(spec, 42);
-    CHECK(world.cities.empty());
-    CHECK(world.settlements.empty());
-    CHECK(world.roads.empty());
-}
-
-TEST_CASE("Промысловые участки объединяют соседние по стороне клетки одного ресурса") {
-    const auto world = generatedWorld({}, 2);
-    std::array<int32_t, kResourceCount> counts{};
-    for (int32_t i = 0; i < world.size.area(); ++i) {
-        const auto kind = world.resource[i];
-        const auto patch = world.patch[i];
-        const auto event = world.log.resourceEventAt(i);
-        REQUIRE((patch == -1) == (kind == Resource::None));
-        REQUIRE((event == kNoEvent) == (kind == Resource::None));
-        if (kind == Resource::None) {
-            continue;
-        }
-        ++counts[static_cast<std::size_t>(kind)];
-        REQUIRE(patch >= 0);
-        REQUIRE(patch <= i);
-        CHECK(world.resource[patch] == kind);
-        CHECK(world.patch[patch] == patch);
-        CHECK_FALSE(world.hydro.isRiver(i));
-        const auto ground = world.groundAt(i);
-        bool hasBank = false;
-        for (const int32_t other : neighbors4(world.size, i)) {
-            if (other < 0) {
-                continue;
-            }
-            if (world.resource[other] == kind) {
-                CHECK(world.patch[other] == patch);
-            }
-            hasBank |= !world.isWater(other) && !world.hydro.isRiver(other);
-        }
-        if (kind == Resource::Fish) {
-            CHECK(world.isWater(i));
-            CHECK(hasBank);
-        } else if (kind == Resource::Timber) {
-            CHECK(ground == Biome::Forest);
-        } else if (kind == Resource::Stone) {
-            CHECK(ground == Biome::Mountain);
+TEST_CASE("В стартовом районе 128 на 128 возможны и пустая карта, и одна деревня") {
+    bool empty = false, inhabited = false;
+    for (uint64_t seed = 0; seed < 16; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        REQUIRE(world.settlements.size() <= 1);
+        if (world.settlements.empty()) {
+            empty = true;
+            CHECK(world.roads.empty());
         } else {
-            CHECK((ground == Biome::Mountain || ground == Biome::Hills));
+            inhabited = true;
+            checkAccess(world, world.settlements.front());
         }
     }
-    CHECK(std::all_of(counts.begin() + 1, counts.end(), [](int32_t n) { return n > 0; }));
+    CHECK(empty);
+    CHECK(inhabited);
+}
+
+TEST_CASE("Без сухого пути к обоим ресурсам или без ровной площадки деревня не возникает") {
+    World world;
+    world.size = {64, 64};
+    world.seed = 42;
+    world.terrain.elevation.assign(world.size.area(), .35f);
+    world.terrain.samples.resize(world.size.area());
+    for (int i = 0; i < world.size.area(); ++i) {
+        if (cellX(i, world.size.width) >= 32) { world.terrain.samples[i].humidityNoise = .5f; }
+    }
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    placeSettlements(world);
+    REQUIRE(world.settlements.size() == 1);
+
+    SUBCASE("Река отрезает лес") {
+        world.hydro.channel.resize(world.size.area());
+        for (int y = 0; y < world.size.height; ++y) { world.hydro.channel[idx(31, y, world.size.width)] = 1; }
+    }
+    SUBCASE("Водоём отрезает лес") {
+        for (int y = 0; y < world.size.height; ++y) { world.terrain.elevation[idx(31, y, world.size.width)] = .2f; }
+        world.water = WaterBodies(world.size, world.terrain.elevation);
+    }
+    SUBCASE("На месте полей пустыня") {
+        for (int i = 0; i < world.size.area(); ++i) {
+            if (world.potentialResourceAt(i) == Resource::Grain) {
+                world.terrain.samples[i] = {.temperatureNoise = .5f, .humidityNoise = -.5f};
+            }
+        }
+    }
+    SUBCASE("Между соседними клетками перепад 0,02") {
+        for (int i = 1; i < world.size.area(); i += 2) { world.terrain.elevation[i] += .02f; }
+    }
+    placeSettlements(world);
+    CHECK(world.settlements.empty());
 }
 
 } // namespace genesis

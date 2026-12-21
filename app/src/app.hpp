@@ -1,19 +1,16 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 
-#include "cartography/terrain_painter.hpp"
 #include "genesis/generation.hpp"
 #include "map_display.hpp"
 #include "render/map_view.hpp"
-#include "render/resource_layer.hpp"
-#include "sdl_ptr.hpp"
-#include "ui/biome_legend.hpp"
-#include "ui/imgui_layer.hpp"
+#include "ui/settings_dialog.hpp"
+#include "ui/spline_editor.hpp"
+#include "ui/window.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -22,32 +19,28 @@ class App {
 public:
     bool init(uint64_t seed, const char* snapshotPath = nullptr);
     SDL_AppResult handleEvent(const SDL_Event& event);
-    void iterate();
+    // true, пока одному из окон нужны кадры без новых событий.
+    bool iterate();
 
 private:
-    using MapSource = std::variant<Snapshot, GenerationOutcome>;
+    VisualMap map() const;
+    bool refreshMap();
+    bool regenerate(const GenerationRequest& request, bool displayChanged = false);
 
-    static VisualMap viewOf(const MapSource& source);
-    bool regenerate(const GenerationRequest& request);
-    bool showMap(MapSource next);
-    bool paintBackground(const VisualMap& map);
-    const VisualMap* visibleTransport(const VisualMap& map) const;
+    void openSplineWindow();
+    bool drawEditor();
     void drawControls();
-    void drawUi();
+    void drawMap();
 
-    // Поля уничтожаются в обратном порядке: карта и ImGui раньше рендерера, рендерер раньше окна
-    WindowPtr window_;
-    RendererPtr renderer_;
-    ImGuiLayer imgui_;
-
-    MapSource source_;
+    // Текстуры карты должны освобождаться до рендерера главного окна.
+    UiWindow mainWindow_;
+    std::optional<UiWindow> splineWindow_;
+    SplineEditor splineEditor_;
+    SettingsDialog settingsDialog_;
+    std::variant<WorldGenerator, Snapshot> source_;
     MapDisplay display_;
-    int roadNumber_ = 0;  // 0 показывает всю сеть
-    std::string error_;
-    TerrainPainter terrainPainter_;
     MapView mapView_;
-    BiomeLegend biomeLegend_;
-    ResourceLayer resources_;
+    std::string error_;
 };
 
 } // namespace genesis

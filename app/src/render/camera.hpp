@@ -10,14 +10,21 @@ namespace genesis {
 inline constexpr float kMinZoom = 1.0f;
 inline constexpr float kMaxZoom = 128.0f;
 
-// Мировые координаты измеряются в клетках, поэтому любой слой карты проецируется
-// в один и тот же прямоугольник независимо от разрешения его текстуры
+// Левый верхний угол экрана в клетках. Вдали от начала мира double сохраняет
+// сдвиги меньше одной клетки даже при максимальном увеличении.
 struct Camera {
-    float x = 0.0f;  // мировые координаты левого верхнего угла экрана
-    float y = 0.0f;
+    double x = 0.0;
+    double y = 0.0;
     float zoom = 1.0f;
 };
 
+// Мировые координаты клеток могут быть отрицательными. Область видимости
+// включает частично видимые клетки и не включает правую и нижнюю границы.
+SDL_Point cellAtScreen(const Camera& camera, SDL_FPoint screen);
+SDL_Rect visibleCells(const Camera& camera, SDL_FRect viewport);
+SDL_FRect cellsToScreen(const Camera& camera, SDL_Rect cells);
+
+// Дробные координаты небольших карт и мини-карты.
 SDL_FPoint screenToWorld(const Camera& camera, SDL_FPoint screen);
 SDL_FRect worldToScreen(const Camera& camera, SDL_FRect world);
 

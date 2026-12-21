@@ -1,163 +1,270 @@
 #include <algorithm>
-#include <array>
-#include <cstdint>
+#include <cmath>
 
 #include "doctest.h"
 
 #include "generated_world.hpp"
-#include "genesis/grid.hpp"
+#include "genesis/sea_level.hpp"
 
 namespace genesis {
 
-TEST_CASE("Карта с seed 42 воспроизводит стандартное распределение биомов") {
-    const World world = generatedWorld({}, 42);
-    REQUIRE(world.size.width == 100);
-    REQUIRE(world.size.height == 100);
-    std::array<int32_t, kBiomeCount> counts{};
-    for (int32_t i = 0; i < world.size.width * world.size.height; ++i) {
-        const auto biome = static_cast<std::size_t>(world.biomeAt(i));
-        REQUIRE(biome < counts.size());
-        ++counts[biome];
+TEST_CASE("На берегу даже прочный грунт и пик P&V не дают гору") {
+    const float inland = std::nextafter(kCoastContinentalness, 1.f);
+    const float offshore = std::nextafter(kCoastContinentalness, -1.f);
+    for (float erosion : {-1.f, 0.f, 1.f}) {
+        for (float pv : {-1.f, 0.f, 1.f}) {
+            CHECK(terrainHeight({offshore, erosion, pv}) <= kCoastHeight);
+            CHECK(terrainHeight({kCoastContinentalness, erosion, pv}) == kCoastHeight);
+            CHECK(terrainHeight({inland, erosion, pv}) > kCoastHeight);
+            CHECK(terrainHeight({.18f, erosion, pv}) <= .310f);
+        }
     }
-    const std::array<int32_t, kBiomeCount> expected{
-        340, 1460, 100, 1457, 3153, 29, 543, 1138, 1553, 227
+}
+
+TEST_CASE("В глубине материка пики растут на прочном грунте, на слабом остаются низкими") {
+    const float peak = terrainHeight({.65f, -1.f, 1.f});
+    const float valley = terrainHeight({.65f, -1.f, -1.f});
+    const float eroded = terrainHeight({.65f, 1.f, 1.f});
+    CHECK(peak > .85f);
+    CHECK(peak > valley);
+    CHECK(valley > kCoastHeight);
+    CHECK(eroded < .32f);
+}
+
+TEST_CASE("Холмы имеют собственные долины и вершины между равниной и горами") {
+    for (float erosion : {-.30f, .05f}) {
+        const float valley = terrainHeight({.40f, erosion, -.50f});
+        const float crest = terrainHeight({.40f, erosion, .38f});
+        CHECK(crest - valley > .06f);
+        CHECK(crest > .38f);
+        CHECK(crest < .50f);
+    }
+    CHECK(terrainHeight({.40f, -1.f, 1.f}) < .50f);
+    CHECK(terrainHeight({.72f, -.30f, .38f}) > .75f);
+}
+
+TEST_CASE("Сильная эрозия оставляет равнины и в глубине материка") {
+    for (float c : {.40f, .55f, .72f, 1.f}) {
+        const float valley = terrainHeight({c, .42f, -1.f});
+        const float crest = terrainHeight({c, .42f, 1.f});
+        CHECK(valley > kCoastHeight);
+        CHECK(crest - valley < .016f);
+        CHECK(crest < .33f);
+    }
+}
+
+TEST_CASE("Изменённые координаты узлов задают положение профиля по всем трём осям") {
+    TerrainSplines s;
+    s.continentalness[5] = .5f;
+    s.erosion[2] = .2f;
+    s.peaksValleys[2] = .125f;
+    s.setHeight(5, 2, 2, .93f);
+    const TerrainSample point{.5f, .2f, .125f};
+    CHECK(terrainHeight(point, s) == .93f);
+    CHECK(terrainHeight(point) != .93f);
+    CHECK(terrainHeight({.5f, .2f, s.peaksValleys[3]}, s) == s.heights[5][2][3]);
+    CHECK(terrainHeight({.5f, .42f, .125f}, s) == s.heights[5][3][2]);
+}
+
+TEST_CASE("Внутри трёх интервалов высота интерполируется по восьми соседним узлам") {
+    const TerrainSplines s;
+    const TerrainSample point{
+        std::lerp(s.continentalness[4], s.continentalness[5], .25f),
+        std::lerp(s.erosion[1], s.erosion[2], .50f),
+        std::lerp(s.peaksValleys[2], s.peaksValleys[3], .75f),
     };
-    CHECK(counts == expected);
+    // Кубические веса при 1/4, 1/2 и 3/4 длины интервала равны 5/32, 1/2 и 27/32.
+    const auto section = [](const TerrainSplines::Section& h) {
+        return (5. * (h[1][2] + h[2][2]) + 27. * (h[1][3] + h[2][3])) / 64;
+    };
+    const double expected = (27 * section(s.heights[4]) + 5 * section(s.heights[5])) / 32;
+    CHECK(terrainHeight(point, s) == doctest::Approx(expected).epsilon(1e-6));
 }
 
-TEST_CASE("У пологой заснеженной вершины основание определяется подъёмом массива") {
-    const World world = generatedWorld({}, 42);
-    const int32_t peak = idx(52, 83, world.size.width);
-    CHECK(world.terrain.elevation[peak] == doctest::Approx(0.854).epsilon(0.001));
-    CHECK(world.terrain.uplift[peak] == doctest::Approx(0.460).epsilon(0.002));
-    CHECK(world.land.slope[peak] < 0.07f);
-    CHECK(world.log.groundRuleAt(peak) == GroundRule::Massif);
-    CHECK(world.groundAt(peak) == Biome::Mountain);
-    CHECK(world.atmosphere.temperature[peak] == doctest::Approx(-3.34).epsilon(0.002));
-    CHECK(world.atmosphere.precipitation[peak] == doctest::Approx(0.559).epsilon(0.001));
-    CHECK(world.biomeAt(peak) == Biome::Snow);
-}
-
-TEST_CASE("При масштабе 100 процентов осадков на вершине уже не хватает для снега") {
-    WorldSpec spec;
-    const auto first = generatedWorld(spec, 42);
-    spec.climate.biomeScale = 100;
-    const auto second = generatedWorld(spec, 42);
-    CHECK(first.terrain.elevation == second.terrain.elevation);
-    CHECK(first.atmosphere.temperature == second.atmosphere.temperature);
-    int32_t changed = 0;
-    for (int32_t i = 0; i < spec.width * spec.height; ++i) {
-        REQUIRE(first.water.at(i) == second.water.at(i));
-        changed += first.biomeAt(i) != second.biomeAt(i);
-    }
-    CHECK(changed == 1982);
-    const int32_t peak = idx(52, 83, spec.width);
-    CHECK(second.atmosphere.precipitation[peak] == doctest::Approx(0.222).epsilon(0.003));
-    CHECK(second.biomeAt(peak) == Biome::Mountain);
-    CHECK(second.biomeAt(idx(52, 85, spec.width)) == Biome::Mountain);
-    CHECK(second.log.groundRuleAt(peak) == GroundRule::Massif);
-    CHECK(second.log.snowEventAt(peak) == kNoEvent);
-}
-
-TEST_CASE("Покров определяется холодом и осадками только на суше") {
-    WorldSpec spec;
-    for (const float temperature : {-12.0f, 14.0f, 16.0f, 36.0f}) {
-        spec.climate.temperature = temperature;
-        const auto world = generatedWorld(spec, 42);
-        if (temperature == 14.0f) {
-            CHECK(std::count(world.biomes.snow.begin(), world.biomes.snow.end(), 1) == 510);
-        }
+TEST_CASE("Профиль по умолчанию сохраняет водоёмы, равнины и пологий переход через холмы") {
+    // Проверяем среднее по нескольким картам. У каждого seed своя доля суши и воды.
+    constexpr int maps = 32;
+    constexpr float previousCoast = -.18f;
+    int total = 0, water = 0, sea = 0, withLakes = 0, highlands = 0;
+    int hills = 0, landEdges = 0, steepEdges = 0;
+    float highestNewLand = 0.f;
+    for (int seed = 0; seed < maps; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        total += world.size.area();
+        int lakeCells = 0;
         for (int32_t i = 0; i < world.size.area(); ++i) {
-            const bool snow = world.biomeAt(i) == Biome::Snow;
-            REQUIRE((world.log.snowEventAt(i) != kNoEvent) == snow);
-            const float t = world.atmosphere.temperature[i];
-            const float p = world.atmosphere.precipitation[i];
-            // При −6,375 °C порог осадков достигает нижней границы 0,10.
-            if (world.isWater(i) || t > -2.0f || p < .10f) {
-                REQUIRE_FALSE(snow);
-            } else if (t <= -6.375f || p >= .45f) {
-                REQUIRE(snow);
+            water += world.isWater(i);
+            sea += world.isSea(i);
+            lakeCells += world.water.at(i) == WaterKind::Lake;
+            if (world.isWater(i)) { continue; }
+            const float h = world.terrain.elevation[i];
+            hills += h >= .36f && h < .60f;
+            highlands += h >= .60f;
+            if (world.terrain.samples[i].continentalness <= previousCoast) {
+                highestNewLand = std::max(highestNewLand, h);
+            }
+            // Считаем каждую пару соседних клеток суши один раз.
+            for (int32_t j : neighbors4(world.size, i)) {
+                if (j <= i || world.isWater(j)) { continue; }
+                ++landEdges;
+                steepEdges += std::abs(h - world.terrain.elevation[j]) > .05f;
+            }
+        }
+        withLakes += lakeCells >= 10;
+    }
+    CHECK(water > .16 * total);
+    CHECK(water < .20 * total);
+    CHECK(sea < .17 * total);
+    CHECK(withLakes >= maps / 4);
+    CHECK(highestNewLand > kCoastHeight);
+    CHECK(highestNewLand <= kCoastHeight + .012f);
+    CHECK(hills > .12 * (total - water));
+    CHECK(steepEdges < .005 * landEdges);
+    CHECK(highlands > .01 * total);
+    CHECK(highlands < .04 * total);
+}
+
+TEST_CASE("На равнине перепад высот мал на всём сухом участке 9 × 9 клеток") {
+    constexpr int radius = 4;
+    int dry = 0, flat = 0, inland = 0, flatInland = 0;
+    for (int seed = 0; seed < 16; ++seed) {
+        const auto world = generatedWorld({}, seed);
+        const auto [width, height] = world.size;
+        const auto& elevation = world.terrain.elevation;
+        for (int i = 0; i < world.size.area(); ++i) {
+            if (world.isWater(i)) { continue; }
+            const bool far = world.terrain.samples[i].continentalness >= .20f;
+            ++dry;
+            inland += far;
+            const int x = cellX(i, width), y = cellY(i, width);
+            if (x < radius || x >= width - radius || y < radius || y >= height - radius) { continue; }
+            float low = elevation[i], high = elevation[i];
+            for (int dy = -radius; dy <= radius; ++dy) {
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const float h = elevation[i + dy * width + dx];
+                    low = std::min(low, h);
+                    high = std::max(high, h);
+                }
+            }
+            if (low > kCoastHeight && high - low <= .01f) {
+                ++flat;
+                flatInland += far;
             }
         }
     }
+    CHECK(flat > .35 * dry);
+    CHECK(flatInland > .08 * inland);
 }
 
-TEST_CASE("Холодной вершине для снега нужно меньше осадков, чем склону") {
-    const auto world = generatedWorld({}, 1);
-    const auto peak = idx(7, 93, world.size.width);
-    const auto slope = idx(6, 92, world.size.width);
-    REQUIRE(world.groundAt(peak) == Biome::Mountain);
-    REQUIRE(world.terrain.elevation[peak] > world.terrain.elevation[slope]);
-    REQUIRE(world.atmosphere.temperature[peak] < world.atmosphere.temperature[slope]);
-    REQUIRE(world.atmosphere.precipitation[peak] < world.atmosphere.precipitation[slope]);
-    CHECK(world.biomeAt(slope) == Biome::Snow);
-    CHECK(world.biomeAt(peak) == Biome::Snow);
-}
-
-TEST_CASE("Холодная равнина может покрыться снегом без превращения в горы") {
+TEST_CASE("Даже при малом масштабе материков береговые клетки остаются равниной") {
     WorldSpec spec;
-    spec.climate.temperature = -12.0f;
-    spec.terrain.mountainLift = 0.0;
-    const auto world = generatedWorld(spec, 42);
-    int32_t snowyPlains = 0;
-    for (int32_t i = 0; i < world.size.area(); ++i) {
-        if (world.groundAt(i) == Biome::Grassland && world.biomeAt(i) == Biome::Snow) {
-            REQUIRE(world.log.groundRuleAt(i) == GroundRule::Grassland);
-            ++snowyPlains;
-        }
-    }
-    CHECK(snowyPlains > 0);
-}
-
-TEST_CASE("Масштаб биомов и ветер не двигают берега") {
-    WorldSpec spec{.width = 37, .height = 121};
-    const auto first = generatedWorld(spec, 17);
-    spec.climate.biomeScale = 135;
-    const auto second = generatedWorld(spec, 17);
-    CHECK(first.atmosphere.precipitation != second.atmosphere.precipitation);
-    CHECK(first.terrain.elevation == second.terrain.elevation);
-    for (const int32_t wind : {-1, 1}) {
-        spec.climate.wind = wind;
-        const auto windy = generatedWorld(spec, 17);
-        CHECK(windy.atmosphere.temperature == first.atmosphere.temperature);
-        CHECK(windy.atmosphere.precipitation != second.atmosphere.precipitation);
-        CHECK(windy.water.level() == first.water.level());
-        for (int32_t i = 0; i < spec.width * spec.height; ++i) {
-            REQUIRE(first.water.at(i) == windy.water.at(i));
-        }
-    }
-}
-
-TEST_CASE("Ветер связывает осадки с границей воды") {
-    WorldSpec spec{.waterFraction = 0.0};
-    const auto dry = generatedWorld(spec, 42);
-    spec.waterFraction = 0.18;
-    const auto lakes = generatedWorld(spec, 42);
-    CHECK(dry.atmosphere.precipitation == lakes.atmosphere.precipitation);
-
-    spec.climate.wind = 1;
-    const auto windWithLakes = generatedWorld(spec, 42);
-    spec.waterFraction = 0.0;
-    const auto windWithoutLakes = generatedWorld(spec, 42);
-    CHECK(windWithLakes.atmosphere.precipitation != windWithoutLakes.atmosphere.precipitation);
-}
-
-TEST_CASE("Вокруг тёплой пустыни остаётся полоса без снега") {
-    const auto world = generatedWorld({}, 42);
-    const int32_t w = world.size.width;
-    const int32_t h = world.size.height;
-    for (int32_t i = 0; i < w * h; ++i) {
-        if (world.biomeAt(i) != Biome::Desert) {
-            continue;
-        }
-        REQUIRE(world.atmosphere.temperature[i] >= 9.0f);
-        const int32_t x = cellX(i, w);
-        const int32_t y = cellY(i, w);
-        for (int32_t b = std::max(y - 4, 0); b <= std::min(y + 4, h - 1); ++b) {
-            for (int32_t a = std::max(x - 4, 0); a <= std::min(x + 4, w - 1); ++a) {
-                REQUIRE(world.biomeAt(idx(a, b, w)) != Biome::Snow);
+    spec.terrain.continentalnessScale = limits::continentalnessScale.min;
+    spec.terrain.erosionBias = limits::erosionBias.min;
+    for (const int seed : {0, 1, 2, 42}) {
+        CAPTURE(seed);
+        const auto world = generatedWorld(spec, seed);
+        int coastalCells = 0;
+        for (int32_t cell = 0; cell < world.size.area(); ++cell) {
+            if (world.isWater(cell)) { continue; }
+            for (const auto neighbor : neighbors8(world.size, cell)) {
+                if (neighbor >= 0 && world.isSea(neighbor)) {
+                    REQUIRE(world.terrain.elevation[cell] <= .325f);
+                    ++coastalCells;
+                    break;
+                }
             }
         }
+        CHECK(coastalCells > 0);
+    }
+}
+
+TEST_CASE("Высота не убывает с ростом C и P&V и не растёт с усилением эрозии") {
+    constexpr float tolerance = 1e-6f;
+    float previousC = -1.f;
+    for (float c : {-1.f, -.74f, -.55f, kCoastContinentalness, -.18f, .18f, .29f, .40f, .51f, .72f, .95f, 1.f}) {
+        CAPTURE(c);
+        for (int i = 0; i <= 40; ++i) {
+            const float e = i / 20.f - 1.f;
+            for (int j = 0; j <= 40; ++j) {
+                const float pv = j / 20.f - 1.f;
+                const float height = terrainHeight({c, e, pv});
+                REQUIRE(height >= 0.f);
+                REQUIRE(height <= 1.f);
+                REQUIRE(height + tolerance >= terrainHeight({previousC, e, pv}));
+                if (i > 0) {
+                    REQUIRE(height <= terrainHeight({c, (i - 1) / 20.f - 1.f, pv}) + tolerance);
+                }
+                if (j > 0) {
+                    REQUIRE(height + tolerance >= terrainHeight({c, e, (j - 1) / 20.f - 1.f}));
+                }
+            }
+        }
+        previousC = c;
+    }
+}
+
+TEST_CASE("Итоговая высота полностью определяется тремя сохранёнными шумами") {
+    const World world = generatedWorld({}, 42);
+    for (int32_t cell = 0; cell < world.size.area(); ++cell) {
+        const auto& sample = world.terrain.samples[cell];
+        for (float value : {sample.continentalness, sample.erosion, sample.peaksValleys}) {
+            REQUIRE(std::abs(value) <= 1.f);
+        }
+        REQUIRE(world.terrain.elevation[cell] == terrainHeight(sample));
+    }
+}
+
+TEST_CASE("Смена масштаба затрагивает только выбранное поле шума") {
+    const World base = generatedWorld({}, 42);
+    WorldSpec spec;
+    SUBCASE("Континентальность") { spec.terrain.continentalnessScale = 3072; }
+    SUBCASE("Эрозия") { spec.terrain.erosionScale = 1536; }
+    SUBCASE("Пики и долины") { spec.terrain.peaksValleysScale = 320; }
+    const World other = generatedWorld(spec, base.seed);
+    const auto unchanged = [&](float TerrainSample::*field) {
+        return std::ranges::equal(base.terrain.samples, other.terrain.samples, {}, field, field);
+    };
+    CHECK(base.terrain.elevation != other.terrain.elevation);
+    const TerrainSettings defaults;
+    const bool sameCoast = spec.terrain.continentalnessScale == defaults.continentalnessScale;
+    CHECK(unchanged(&TerrainSample::continentalness) == sameCoast);
+    CHECK(unchanged(&TerrainSample::erosion) == (spec.terrain.erosionScale == defaults.erosionScale));
+    CHECK(unchanged(&TerrainSample::peaksValleys) == (spec.terrain.peaksValleysScale == defaults.peaksValleysScale));
+    if (sameCoast) {
+        for (int32_t cell = 0; cell < base.size.area(); ++cell) {
+            REQUIRE(base.water.at(cell) == other.water.at(cell));
+        }
+    }
+}
+
+TEST_CASE("При утроении масштаба шум повторяется в центральной клетке каждого квадрата 3 × 3") {
+    const auto small = generatedWorld({.width = 32, .height = 32, .terrain = {1024, 512, 256}}, 42);
+    const auto large = generatedWorld({.width = 96, .height = 96, .terrain = {3072, 1536, 768}}, 42);
+    for (int y = 0; y < small.size.height; ++y) {
+        for (int x = 0; x < small.size.width; ++x) {
+            const auto& a = small.terrain.samples[idx(x, y, small.size.width)];
+            const auto& b = large.terrain.samples[idx(3 * x + 1, 3 * y + 1, large.size.width)];
+            REQUIRE(std::abs(a.continentalness - b.continentalness) < 1e-5f);
+            REQUIRE(std::abs(a.erosion - b.erosion) < 1e-5f);
+            REQUIRE(std::abs(a.peaksValleys - b.peaksValleys) < 1e-5f);
+        }
+    }
+}
+
+TEST_CASE("Смещение эрозии ослабляет грунт, сохраняя берега и диапазон шума") {
+    WorldSpec spec;
+    const auto base = generatedWorld(spec, 42);
+    spec.terrain.erosionBias = limits::erosionBias.max;
+    const auto weak = generatedWorld(spec, 42);
+    CHECK(base.terrain.elevation != weak.terrain.elevation);
+    for (int32_t cell = 0; cell < base.size.area(); ++cell) {
+        const auto& a = base.terrain.samples[cell];
+        const auto& b = weak.terrain.samples[cell];
+        REQUIRE(a.continentalness == b.continentalness);
+        REQUIRE(a.peaksValleys == b.peaksValleys);
+        REQUIRE(b.erosion == doctest::Approx(std::min(1.f, a.erosion + spec.terrain.erosionBias)));
+        REQUIRE(weak.terrain.elevation[cell] <= base.terrain.elevation[cell] + 1e-6f);
+        REQUIRE(base.water.at(cell) == weak.water.at(cell));
     }
 }
 

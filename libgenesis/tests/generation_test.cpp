@@ -1,15 +1,16 @@
 #include <algorithm>
-#include <cmath>
+#include <array>
 #include <cstdint>
+#include <future>
 #include <limits>
+#include <stdexcept>
 #include <string_view>
 #include <variant>
 
 #include "doctest.h"
 
 #include "generated_world.hpp"
-#include "genesis/grid.hpp"
-#include "genesis/rng.hpp"
+#include "genesis/cell_workers.hpp"
 
 namespace genesis {
 namespace {
@@ -33,37 +34,73 @@ TEST_CASE("Ошибка запроса сообщает поле с недопу
         spec.height = 31;
         checkInvalid(spec, "height");
     }
-    SUBCASE("Доля воды должна быть конечной и попадать в единичный отрезок") {
-        spec.waterFraction = std::numeric_limits<double>::quiet_NaN();
-        checkInvalid(spec, "waterFraction");
-        spec.waterFraction = 1.01;
-        checkInvalid(spec, "waterFraction");
-        spec.waterFraction = -0.01;
-        checkInvalid(spec, "waterFraction");
+    SUBCASE("Масштабы задаются в метрах и должны быть конечными") {
+        spec.terrain.continentalnessScale = std::numeric_limits<float>::quiet_NaN();
+        checkInvalid(spec, "terrain.continentalnessScale");
+        spec.terrain.continentalnessScale = limits::continentalnessScale.min - 1;
+        checkInvalid(spec, "terrain.continentalnessScale");
     }
-    SUBCASE("Число поселений") {
-        for (const int32_t count : {4, 11}) {
-            spec.cityCount = count;
-            checkInvalid(spec, "cityCount");
-        }
+    SUBCASE("У каждого поля свой диапазон масштаба") {
+        spec.terrain.erosionScale = limits::erosionScale.max + 1;
+        checkInvalid(spec, "terrain.erosionScale");
+        spec.terrain.erosionScale = limits::erosionScale.min;
+        spec.terrain.peaksValleysScale = 0;
+        checkInvalid(spec, "terrain.peaksValleysScale");
     }
-    SUBCASE("Рельеф") {
-        spec.terrain.erosion = std::numeric_limits<double>::infinity();
-        checkInvalid(spec, "erosion");
-    }
-    SUBCASE("Климат") {
-        spec.climate.biomeScale = 0;
-        checkInvalid(spec, "biomeScale");
-        spec.climate.biomeScale = 110;
-        spec.climate.temperature = std::numeric_limits<float>::quiet_NaN();
-        checkInvalid(spec, "temperature");
+    SUBCASE("Смещение эрозии") {
+        spec.terrain.erosionBias = std::numeric_limits<float>::infinity();
+        checkInvalid(spec, "terrain.erosionBias");
+        spec.terrain.erosionBias = limits::erosionBias.min - .01f;
+        checkInvalid(spec, "terrain.erosionBias");
     }
     SUBCASE("При нескольких ошибках сохраняется первое поле") {
         spec.width = 31;
-        spec.climate.wind = 2;
+        spec.terrain.peaksValleysScale = -1;
         checkInvalid(spec, "width");
         spec.width = 32;
-        checkInvalid(spec, "climate.wind");
+        checkInvalid(spec, "terrain.peaksValleysScale");
+    }
+}
+
+TEST_CASE("Сплайны требуют упорядоченных узлов и однозначной границы воды") {
+    WorldSpec spec;
+    auto& s = spec.terrain.splines;
+    SUBCASE("Неподвижные концы осей") {
+        s.continentalness.front() = -.99f;
+        checkInvalid(spec, "terrain.splines.continentalness");
+        s.continentalness.front() = -1.f;
+        s.erosion.back() = .99f;
+        checkInvalid(spec, "terrain.splines.erosion");
+    }
+    SUBCASE("Конечные возрастающие координаты") {
+        for (const float x : {s.peaksValleys[1], -.8f, std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity()}) {
+            s.peaksValleys[2] = x;
+            checkInvalid(spec, "terrain.splines.peaksValleys");
+        }
+    }
+    SUBCASE("Дно и берег не зависят от эрозии и P&V") {
+        for (std::size_t c = 0; c <= s.coastIndex; ++c) {
+            s.heights[c][4][4] = .1f;
+            checkInvalid(spec, "terrain.splines.heights");
+            s.setHeight(c, 0, 0, s.heights[c][0][0]);
+        }
+    }
+    SUBCASE("Высота дна от нуля до уровня воды") {
+        for (const float h : {-.01f, s.coastHeight() + .01f}) {
+            s.setHeight(2, 0, 0, h);
+            checkInvalid(spec, "terrain.splines.heights");
+        }
+    }
+    SUBCASE("Высота берега ниже единицы") {
+        s.setHeight(s.coastIndex, 0, 0, 1.f);
+        checkInvalid(spec, "terrain.splines.heights");
+    }
+    SUBCASE("Суша строго выше берега и не выше единицы") {
+        for (const float h : {s.coastHeight(), 1.01f, std::numeric_limits<float>::quiet_NaN()}) {
+            s.setHeight(7, 4, 4, h);
+            checkInvalid(spec, "terrain.splines.heights");
+        }
     }
 }
 
@@ -71,10 +108,10 @@ TEST_CASE("Результат хранит исходный запрос, фак
     GenerationRequest request;
     request.spec.width = 32;
     request.spec.height = 256;
-    request.spec.waterFraction = 0.29;
-    request.spec.terrain.normalize = true;
-    request.spec.climate.wind = -1;
-    request.spec.climate.biomeScale = 125;
+    request.spec.terrain.continentalnessScale = limits::continentalnessScale.max;
+    request.spec.terrain.erosionScale = limits::erosionScale.min;
+    request.spec.terrain.peaksValleysScale = limits::peaksValleysScale.max;
+    request.spec.terrain.erosionBias = limits::erosionBias.min;
     request.seed = (uint64_t{1} << 32) + 42;
     const auto result = generateWorld(request);
     const auto* outcome = std::get_if<GenerationOutcome>(&result);
@@ -83,207 +120,136 @@ TEST_CASE("Результат хранит исходный запрос, фак
     CHECK(outcome->request.seed == request.seed);
     CHECK(outcome->request.spec.width == request.spec.width);
     CHECK(outcome->request.spec.height == request.spec.height);
-    CHECK(outcome->request.spec.waterFraction == request.spec.waterFraction);
-    CHECK(outcome->request.spec.terrain.normalize);
-    CHECK(outcome->request.spec.climate.wind == -1);
-    CHECK(outcome->request.spec.climate.biomeScale == 125);
+    CHECK(outcome->request.spec.terrain == request.spec.terrain);
     CHECK(world.seed == request.seed);
     CHECK_FALSE(world.version.empty());
     CHECK(world.version == GEN_VERSION);
     REQUIRE(world.size.width == request.spec.width);
     REQUIRE(world.size.height == request.spec.height);
+    CHECK(kCellSizeMeters == 16);
+    CHECK(cellCenterMeters(0) == 8);
+    CHECK(cellCenterMeters(1) == 24);
+    CHECK(world.size.widthMeters() == 512);
+    CHECK(world.size.heightMeters() == 4096);
+    CHECK(cellCenterMeters(world.size.height - 1) == 4088);
     constexpr std::size_t area = 32 * 256;
     CHECK(world.terrain.elevation.size() == area);
-    CHECK(world.terrain.uplift.size() == area);
-    CHECK(world.atmosphere.temperature.size() == area);
-    CHECK(world.atmosphere.precipitation.size() == area);
-    CHECK(world.land.slope.size() == area);
-    CHECK(world.land.relief.size() == area);
-    CHECK(world.land.moisture.size() == area);
-    CHECK(world.land.freshwaterInfluence.size() == area);
-    CHECK(world.land.freshwaterSource.size() == area);
-    CHECK(world.biomes.ground.size() == area);
-    CHECK(world.biomes.snow.size() == area);
+    CHECK(world.terrain.samples.size() == area);
+    CHECK(world.terrain.phenomena.size() == area);
 }
 
 TEST_CASE("Повторная попытка с тем же seed воспроизводит поля и использует старшие биты") {
     WorldSpec spec{.width = 256, .height = 32};
-    spec.terrain.normalize = true;
-    spec.climate.wind = -1;
     constexpr uint64_t seed = (uint64_t{1} << 32) + 42;
     const auto a = generatedWorld(spec, seed);
     const auto b = generatedWorld(spec, seed);
     const auto& elevation = a.terrain.elevation;
     REQUIRE(elevation.size() == 256 * 32);
     CHECK(elevation == b.terrain.elevation);
-    CHECK(a.terrain.uplift == b.terrain.uplift);
+    CHECK(a.terrain.samples == b.terrain.samples);
+    CHECK(a.terrain.phenomena == b.terrain.phenomena);
     CHECK(a.water.level() == b.water.level());
-    CHECK(a.atmosphere.temperature == b.atmosphere.temperature);
-    CHECK(a.atmosphere.precipitation == b.atmosphere.precipitation);
-    CHECK(a.land.moisture == b.land.moisture);
-    CHECK(a.land.freshwaterSource == b.land.freshwaterSource);
-    CHECK(a.biomes.ground == b.biomes.ground);
-    CHECK(a.biomes.snow == b.biomes.snow);
     CHECK(elevation != generatedWorld(spec, 42).terrain.elevation);
-    CHECK(*std::min_element(elevation.begin(), elevation.end()) == 0.0f);
-    CHECK(*std::max_element(elevation.begin(), elevation.end()) == 1.0f);
 }
 
-TEST_CASE("Влагу даёт река или озеро не дальше двух клеток") {
-    const auto world = generatedWorld({}, 42);
-    const int32_t w = world.size.width;
-    const int32_t area = w * world.size.height;
-    int32_t near = 0;
-    int32_t far = 0;
-    for (int32_t i = 0; i < area; ++i) {
-        const float influence = world.land.freshwaterInfluence[i];
-        const int32_t source = world.land.freshwaterSource[i];
-        if (influence == 0.0f) {
-            REQUIRE(source == -1);
-            continue;
-        }
-        REQUIRE_FALSE(world.isWater(i));
-        REQUIRE(source >= 0);
-        REQUIRE(source < area);
-        const bool fresh = world.water.at(source) == WaterKind::Lake || world.hydro.isRiver(source);
-        REQUIRE(fresh);
-        const int32_t distance = std::abs(cellX(source, w) - cellX(i, w))
-                               + std::abs(cellY(source, w) - cellY(i, w));
-        if (distance <= 1) {
-            REQUIRE(influence == 1.0f);
-            ++near;
-        } else {
-            REQUIRE(distance == 2);
-            REQUIRE(influence == 0.5f);
-            ++far;
-        }
+TEST_CASE("Расширение карты сохраняет значения шумов, рельеф и границы воды в общей области") {
+    const auto small = generatedWorld({.width = 53, .height = 40}, 42);
+    const auto large = generatedWorld({.width = 103, .height = 65}, 42);
+    for (int32_t i = 0; i < small.size.area(); ++i) {
+        const auto j = idx(cellX(i, small.size.width), cellY(i, small.size.width), large.size.width);
+        REQUIRE(small.terrain.samples[i] == large.terrain.samples[j]);
+        REQUIRE(small.terrain.elevation[i] == large.terrain.elevation[j]);
+        REQUIRE(small.terrain.phenomena[i] == large.terrain.phenomena[j]);
+        // Вода у старого края может оказаться замкнутым озером на большой карте.
+        REQUIRE(small.isWater(i) == large.isWater(j));
+        REQUIRE(small.waterDepthAt(i) == large.waterDepthAt(j));
     }
-    CHECK(near > 0);
-    CHECK(far > 0);
 }
 
-TEST_CASE("События ссылаются только на существующие более ранние основания") {
-    const auto world = generatedWorld({}, 42);
-    const auto events = world.log.events();
-    REQUIRE_FALSE(events.empty());
-    int32_t links = 0;
-    for (std::size_t i = 0; i < events.size(); ++i) {
-        for (const int32_t parent : events[i].because) {
-            REQUIRE(parent >= 0);
-            REQUIRE(static_cast<std::size_t>(parent) < i);
-            ++links;
+TEST_CASE("Перекрывающиеся фрагменты совпадают в мировых координатах по обе стороны от нуля") {
+    CHECK(cellCenterMeters(-1) == -8);
+    CHECK(cellCenterMeters(-2) == -24);
+    for (GridOrigin origin : {GridOrigin{-850, -340}, {-23, -11}, {231, 228}}) {
+        const auto whole = generatedWorld({.width = 95, .height = 73}, 43, origin);
+        const GridOrigin offset{origin.x + 23, origin.y + 11};
+        const auto part = generatedWorld({.width = 61, .height = 57}, 43, offset);
+        REQUIRE(whole.origin == origin);
+        REQUIRE(part.origin == offset);
+        for (int32_t i = 0; i < part.size.area(); ++i) {
+            const auto j = idx(cellX(i, part.size.width) + 23, cellY(i, part.size.width) + 11, whole.size.width);
+            REQUIRE(part.terrain.samples[i] == whole.terrain.samples[j]);
+            REQUIRE(part.terrain.elevation[i] == whole.terrain.elevation[j]);
+            REQUIRE(part.terrain.phenomena[i] == whole.terrain.phenomena[j]);
+            REQUIRE(part.isWater(i) == whole.isWater(j));
+            REQUIRE(part.waterDepthAt(i) == whole.waterDepthAt(j));
         }
     }
-    CHECK(links > 0);
 }
 
-TEST_CASE("События вершины хранят разные основания для гор и снега") {
-    const auto world = generatedWorld({}, 42);
-    const int32_t peak = idx(52, 83, world.size.width);
-    const auto events = world.log.events();
-    const auto groundId = world.log.groundEventAt(peak);
-    const auto snowId = world.log.snowEventAt(peak);
-    REQUIRE(static_cast<std::size_t>(groundId) < events.size());
-    REQUIRE(static_cast<std::size_t>(snowId) < events.size());
-
-    const auto* ground = std::get_if<GroundChosen>(&events[groundId].data);
-    REQUIRE(ground != nullptr);
-    CHECK(ground->cell == peak);
-    CHECK(ground->rule == GroundRule::Massif);
-    CHECK(ground->elevation == world.terrain.elevation[peak]);
-    CHECK(ground->uplift == world.terrain.uplift[peak]);
-    bool hasRelief = false;
-    bool hasLand = false;
-    for (const EventId parent : events[groundId].because) {
-        REQUIRE(static_cast<std::size_t>(parent) < events.size());
-        const auto& data = events[parent].data;
-        // Пологая вершина считается частью хребта даже при нулевых осадках.
-        hasRelief |= std::holds_alternative<ReliefFormed>(data);
-        hasLand |= std::holds_alternative<WaterClassified>(data);
-        CHECK_FALSE(std::holds_alternative<LandAssessed>(data));
-        CHECK_FALSE(std::holds_alternative<AtmosphereCalculated>(data));
-    }
-    CHECK(hasRelief);
-    CHECK(hasLand);
-
-    const auto* snow = std::get_if<SnowFormed>(&events[snowId].data);
-    REQUIRE(snow != nullptr);
-    CHECK(snow->cell == peak);
-    CHECK(snow->threshold == -2.0f);
-    CHECK(snow->requiredPrecipitation == doctest::Approx(0.34261).epsilon(0.0001));
-    CHECK(snow->temperature == world.atmosphere.temperature[peak]);
-    CHECK(snow->precipitation == world.atmosphere.precipitation[peak]);
-    bool usesAtmosphere = false;
-    bool usesWater = false;
-    for (const EventId parent : events[snowId].because) {
-        REQUIRE(static_cast<std::size_t>(parent) < events.size());
-        const auto& data = events[parent].data;
-        REQUIRE_FALSE(std::holds_alternative<GroundChosen>(data));
-        usesAtmosphere |= std::holds_alternative<AtmosphereCalculated>(data);
-        usesWater |= std::holds_alternative<WaterClassified>(data);
-    }
-    CHECK(usesAtmosphere);
-    CHECK(usesWater);
+TEST_CASE("Границы фрагмента проверяются до замены данных, дальние клетки остаются различимы") {
+    constexpr auto range = limits::cellCoordinate;
+    CHECK(cellCenterMeters(range.max) > std::numeric_limits<int32_t>::max());
+    CHECK(cellCenterMeters(range.min) < std::numeric_limits<int32_t>::min());
+    GenerationRequest request{{.width = 32, .height = 35, .terrain = {1024, 512, 160}}, 42,
+                              {range.max - 31, range.min}};
+    Terrain tile;
+    REQUIRE_FALSE(generateTerrainRegion(request, tile));
+    REQUIRE(tile.samples.size() == 32 * 35);
+    CHECK(tile.samples[0] != tile.samples[1]);
+    CHECK(tile.samples[0] != tile.samples[32]);
+    const auto before = tile;
+    SUBCASE("Последняя клетка за границей") { ++request.origin.x; }
+    SUBCASE("Первая клетка за границей") { --request.origin.y; }
+    SUBCASE("Координата вызвала бы переполнение") { request.origin.y = std::numeric_limits<int32_t>::max(); }
+    SUBCASE("Проверяется и сам запрос") { request.spec.terrain.erosionScale = 0; }
+    const auto error = generateTerrainRegion(request, tile);
+    REQUIRE(error);
+    const auto result = generateWorld(request);
+    REQUIRE(std::holds_alternative<InputError>(result));
+    CHECK(error->field == std::get<InputError>(result).field);
+    CHECK(tile.samples == before.samples);
+    CHECK(tile.elevation == before.elevation);
+    CHECK(tile.phenomena == before.phenomena);
 }
 
-TEST_CASE("Чтение основания под снегом сохраняет покров и журнал") {
-    const auto world = generatedWorld({}, 42);
-    const auto events = world.log.events();
-    const auto snowBefore = world.biomes.snow;
-    for (int32_t i = 0; i < world.size.width * world.size.height; ++i) {
-        const auto rule = world.log.groundRuleAt(i);
-        const auto visible = world.biomeAt(i);
-        const auto ground = world.groundAt(i);
-        REQUIRE((rule == GroundRule::None) == world.isWater(i));
-        REQUIRE((world.log.groundEventAt(i) == kNoEvent) == world.isWater(i));
-        REQUIRE((world.log.snowEventAt(i) != kNoEvent) == (visible == Biome::Snow));
-        REQUIRE((visible == Biome::Snow) == (world.biomes.snow[i] == 1));
-        if (visible == Biome::Snow) {
-            REQUIRE_FALSE(world.isWater(i));
-            REQUIRE(ground != Biome::Snow);
-        } else {
-            REQUIRE(visible == ground);
-        }
-        REQUIRE(world.log.groundRuleAt(i) == rule);
-        REQUIRE(world.biomeAt(i) == visible);
+TEST_CASE("Одновременная генерация фрагментов и правка сплайнов совпадают с независимым расчётом") {
+    std::array<GenerationRequest, 4> requests{};
+    std::array<Terrain, 4> tiles;
+    std::array<std::future<std::optional<InputError>>, 4> jobs;
+    for (int i = 0; i < 4; ++i) {
+        auto& request = requests[i];
+        request.seed = 42 + i;
+        request.spec.width = 93 + i;
+        request.origin = {-400 + i * 95, i * 17};
+        jobs[i] = std::async(std::launch::async, [&, i] {
+            return generateTerrainRegion(requests[i], tiles[i]);
+        });
     }
-    CHECK(world.biomes.snow == snowBefore);
-    CHECK(events.size() == world.log.events().size());
-}
-
-TEST_CASE("Названия и ресурсы используют независимые потоки случайности") {
-    auto names = stream(42, "names");
-    auto timber = stream(42, "timber");
-    auto again = stream(42, "timber");
-    CHECK(names.next() != timber.next());
-    again.next();
-    for (int32_t i = 0; i < 100; ++i) {
-        CHECK(names.below(7) < 7);
-        CHECK(timber.unit() == again.unit());
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE_FALSE(jobs[i].get());
+        auto& request = requests[i];
+        auto& splines = request.spec.terrain.splines;
+        splines.setHeight(5, 2, 2, .91f);
+        applyTerrainSplines(tiles[i], splines);
+        const auto world = generatedWorld(request.spec, request.seed, request.origin);
+        CHECK(tiles[i].samples == world.terrain.samples);
+        CHECK(tiles[i].elevation == world.terrain.elevation);
+        CHECK(tiles[i].phenomena == world.terrain.phenomena);
     }
 }
 
-TEST_CASE("Изменение числа деревень сохраняет местность, а повтор запроса воспроизводит дороги") {
-    WorldSpec spec;
-    spec.cityCount = 5;
-    const auto small = generatedWorld(spec, 2);
-    spec.cityCount = 10;
-    const auto a = generatedWorld(spec, 2);
-    const auto b = generatedWorld(spec, 2);
-    CHECK(small.hydro.flow == a.hydro.flow);
-    CHECK(small.hydro.downstream == a.hydro.downstream);
-    CHECK(small.patch == a.patch);
-    CHECK(small.resource == a.resource);
-    REQUIRE(a.cities == b.cities);
-    REQUIRE(a.roads.size() == b.roads.size());
-    REQUIRE_FALSE(a.roads.empty());
-    for (std::size_t i = 0; i < a.roads.size(); ++i) {
-        CHECK(a.roads[i].cells == b.roads[i].cells);
-        CHECK(a.roads[i].cost == b.roads[i].cost);
-    }
-    for (std::size_t i = 0; i < a.cities.size(); ++i) {
-        CHECK(a.settlements[i].name == b.settlements[i].name);
-    }
+TEST_CASE("Исключение из диапазона передаётся после общей работы и не мешает следующему запуску") {
+    std::array<int, 4099> visits{};
+    const auto run = [&](std::size_t failAt) {
+        forCellRanges(visits.size(), [&](std::size_t begin, std::size_t end) {
+            for (auto i = begin; i < end; ++i) { ++visits[i]; }
+            if (begin <= failAt && failAt < end) { throw std::runtime_error("test"); }
+        });
+    };
+    CHECK_THROWS_AS(run(0), std::runtime_error);
+    CHECK_THROWS_AS(run(visits.size() - 1), std::runtime_error);
+    CHECK_NOTHROW(run(visits.size()));
+    CHECK(std::ranges::all_of(visits, [](int n) { return n == 3; }));
 }
 
 } // namespace genesis

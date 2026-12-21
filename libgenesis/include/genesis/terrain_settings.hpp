@@ -1,18 +1,32 @@
 #pragma once
 
+#include "genesis/climate.hpp"
+#include "genesis/terrain_splines.hpp"
+
 namespace genesis {
 
 struct TerrainSettings {
-    // Масштабы низин и гребней независимы: мелкие озёра не требуют мелких гор.
-    float lowlandFrequency = 0.047f;
-    float ridgeFrequency = 0.020f;
-    float erosionFrequency = 0.019f;
-    double erosion = 0.0;
-    double mountainLift = 1.0;
-    double baseAmplitude = 0.44;
-    double foothillHeight = 0.030;
-    double valleyDepth = 0.58;
-    bool normalize = false;
+    // Масштаб первой октавы каждого шума в метрах.
+    float continentalnessScale = 1920.f;
+    float erosionScale = 1792.f;
+    float peaksValleysScale = 896.f;
+    float erosionBias = 0.f;
+    TerrainSplines splines{};
+    float temperatureScale = 2048.f;
+    float humidityScale = 1280.f;
+    float baseTemperature = Climate::defaultBaseTemperature; // °C на уровне воды при нулевом шуме.
+    float seasonalOffset = 0.f; // Поправка к местной температуре после генерации, °C.
+
+    [[nodiscard]] bool sameReliefNoise(const TerrainSettings& other) const {
+        return continentalnessScale == other.continentalnessScale && erosionScale == other.erosionScale &&
+               peaksValleysScale == other.peaksValleysScale && erosionBias == other.erosionBias;
+    }
+
+    [[nodiscard]] bool sameNoise(const TerrainSettings& other) const {
+        return sameReliefNoise(other) && temperatureScale == other.temperatureScale && humidityScale == other.humidityScale;
+    }
+
+    bool operator==(const TerrainSettings&) const = default;
 };
 
 } // namespace genesis

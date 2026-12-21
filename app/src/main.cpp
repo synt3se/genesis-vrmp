@@ -37,10 +37,7 @@ genesis::App& appFrom(void* appstate) {
 } // namespace
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
-    // a hack to use wayland on swaywm
-    if (SDL_getenv("WAYLAND_DISPLAY") || SDL_getenv("WAYLAND_SOCKET")) {
-        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
-    }
+    SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, "60");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return SDL_APP_FAILURE;
@@ -69,7 +66,13 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
 }
 
 SDL_AppResult SDL_AppIterate(void* appstate) {
-    appFrom(appstate).iterate();
+    // В покое SDL блокируется до следующего события любого из окон.
+    static bool waiting = false;
+    const bool idle = !appFrom(appstate).iterate();
+    if (idle != waiting) {
+        SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, idle ? "waitevent" : "60");
+        waiting = idle;
+    }
     return SDL_APP_CONTINUE;
 }
 

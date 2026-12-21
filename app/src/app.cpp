@@ -1,247 +1,190 @@
 #include "app.hpp"
 
-#include <utility>
-
-#include "cartography/climate_map.hpp"
-#include "cartography/elevation_map.hpp"
-#include "render/load_terrain_atlas.hpp"
-#include "render/water_layer.hpp"
+#include "settings.hpp"
 #include "ui/sidebar.hpp"
 
 namespace genesis {
 
-namespace {
-
-constexpr int kWindowWidth = 1280;
-constexpr int kWindowHeight = 800;
-constexpr SDL_Color kBackground{20, 24, 28, SDL_ALPHA_OPAQUE};
-
-} // namespace
-
 bool App::init(uint64_t seed, const char* snapshotPath) {
-    // Окно задаётся в логических единицах, поэтому размер домножается на масштаб экрана
-    const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-    SDL_Window* window = nullptr;
-    SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Genesis", static_cast<int>(kWindowWidth * scale),
-                                     static_cast<int>(kWindowHeight * scale),
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY,
-                                     &window, &renderer)) {
-        SDL_Log("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
-        return false;
-    }
-    window_.reset(window);
-    renderer_.reset(renderer);
-    SDL_SetRenderVSync(renderer, 1);
+    if (!mainWindow_.init("Genesis", SDL_GetPrimaryDisplay(), {1280, 800})) { return false; }
+    SDL_SetRenderVSync(mainWindow_.renderer(), 1);
+    if (!snapshotPath) { return regenerate({.seed = seed}); }
 
-    if (!imgui_.init(window, renderer)) {
-        SDL_Log("ImGui backend init failed");
+    if (!loadDemoMap(snapshotPath, source_.emplace<Snapshot>())) {
+        SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
         return false;
     }
-    if (const auto atlas = loadTerrainAtlas()) {
-        terrainPainter_ = TerrainPainter{*atlas};
-    }
-    resources_.loadSymbols(renderer);
-    mapView_.loadCitySymbol(renderer);
-    if (snapshotPath != nullptr) {
-        Snapshot snapshot;
-        if (!loadDemoMap(snapshotPath, snapshot)) {
-            SDL_Log("Cannot read Genesis map snapshot: %s", snapshotPath);
-            return false;
-        }
-        return showMap(std::move(snapshot));
-    }
-    // У процедурной карты более крутые перепады. Сохраняем детали затенённых склонов.
-    display_.style = {.reliefExaggeration = 13.0f, .ambient = 0.48f};
-    return regenerate({.seed = seed});
+    return refreshMap();
 }
 
 SDL_AppResult App::handleEvent(const SDL_Event& event) {
-    if (event.type == SDL_EVENT_QUIT) {
-        return SDL_APP_SUCCESS;
-    }
-    if (imgui_.handleEvent(event)) {
-        if (event.type == SDL_EVENT_MOUSE_MOTION) {
-            mapView_.clearHover();
+    if (event.type == SDL_EVENT_QUIT) { return SDL_APP_SUCCESS; }
+
+    const auto* target = SDL_GetWindowFromEvent(&event);
+    if (!target) { return SDL_APP_CONTINUE; }
+    const bool escape = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat;
+    if (splineWindow_ && target == splineWindow_->window()) {
+        const auto input = splineWindow_->handleEvent(event);
+        if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED || (escape && !input.editingText)) {
+            splineWindow_.reset();
         }
         return SDL_APP_CONTINUE;
     }
-    if (event.type == SDL_EVENT_KEY_DOWN) {
-        if (event.key.key == SDLK_ESCAPE) {
-            return SDL_APP_SUCCESS;
-        }
-        if (event.key.key == SDLK_SPACE) {
-            if (const auto* shown = std::get_if<GenerationOutcome>(&source_)) {
-                auto request = shown->request;
-                ++request.seed;
-                regenerate(request);
-            }
-            return SDL_APP_CONTINUE;
-        }
+    if (target != mainWindow_.window()) { return SDL_APP_CONTINUE; }
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) { return SDL_APP_SUCCESS; }
+    if (mainWindow_.handleEvent(event).consumed) {
+        if (event.type == SDL_EVENT_MOUSE_MOTION) { mapView_.clearHover(); }
+        return SDL_APP_CONTINUE;
     }
-    const auto map = viewOf(source_);
-    mapView_.handleEvent(renderer_.get(), event, visibleTransport(map));
+    if (escape) { return SDL_APP_SUCCESS; }
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE) {
+        if (const auto* generator = std::get_if<WorldGenerator>(&source_)) {
+            auto request = generator->request();
+            ++request.seed;
+            regenerate(request);
+        }
+    } else {
+        mapView_.handleEvent(mainWindow_.renderer(), event);
+    }
     return SDL_APP_CONTINUE;
 }
 
-void App::iterate() {
-    imgui_.beginFrame();
-    drawUi();
-
-    SDL_Renderer* renderer = renderer_.get();
-    SDL_SetRenderDrawColor(renderer, kBackground.r, kBackground.g, kBackground.b, kBackground.a);
-    SDL_RenderClear(renderer);
-    const auto map = viewOf(source_);
-    mapView_.draw(renderer, visibleTransport(map), roadNumber_, display_.showDecor);
-    imgui_.render(renderer);
-    SDL_RenderPresent(renderer);
-}
-
-VisualMap App::viewOf(const MapSource& source) {
-    if (const auto* shown = std::get_if<GenerationOutcome>(&source)) {
-        return VisualMap{shown->world};
+bool App::iterate() {
+    const auto now = SDL_GetTicks();
+    const bool editorDue = splineWindow_ && splineWindow_->redraw().due(now);
+    const bool edited = editorDue && drawEditor();
+    if (edited || mainWindow_.redraw().due(now)) {
+        drawMap();
+    } else if (!editorDue) {
+        // На платформах без поддержки SDL_HINT_MAIN_CALLBACK_RATE вызовы продолжаются и в покое.
+        SDL_Delay(8);
     }
-    return VisualMap{std::get<Snapshot>(source)};
+    return mainWindow_.redraw().pending() || (splineWindow_ && splineWindow_->redraw().pending());
 }
 
-bool App::regenerate(const GenerationRequest& request) {
-    auto result = generateWorld(request);
-    if (const auto* error = std::get_if<InputError>(&result)) {
-        error_ = error->field + " — " + error->message;
-        SDL_Log("%s", error_.c_str());
-        return false;
-    }
-    return showMap(std::get<GenerationOutcome>(std::move(result)));
+VisualMap App::map() const {
+    return std::visit([](const auto& source) { return VisualMap{source}; }, source_);
 }
 
-bool App::showMap(MapSource next) {
-    if (!paintBackground(viewOf(next))) {
+bool App::refreshMap() {
+    const auto* generator = std::get_if<WorldGenerator>(&source_);
+    if (!mapView_.setBackground(mainWindow_.renderer(), map(), display_,
+                                generator ? &generator->request() : nullptr)) {
         error_ = "Не удалось показать карту.";
         return false;
     }
-    // С тем же seed можно проследить одну клетку при изменении климата.
-    // При изменении размера выбор сбрасывает MapView.
-    if (viewOf(next).seed != viewOf(source_).seed) {
-        mapView_.clearSelection();
-    }
-    source_ = std::move(next);
-    const auto map = viewOf(source_);
-    resources_.setMap(map);
-    mapView_.setFeatures(renderer_.get(), map);
-    roadNumber_ = 0;
     error_.clear();
     return true;
 }
 
-bool App::paintBackground(const VisualMap& map) {
-    PixelImage image;
-    BiomeLegend legend;
-    switch (display_.layer) {
-    case MapLayer::Resources:
-    case MapLayer::Terrain:
-    case MapLayer::Ground: {
-        const auto surface = display_.layer == MapLayer::Ground ? map.withoutSnow() : map;
-        image = terrainPainter_.paint(surface, display_.style);
-        // Образцы биомов берём с грунта до нанесения речных линий.
-        legend.update(surface, image);
-        paintRivers(image, map, false);
-        break;
-    }
-    case MapLayer::Temperature:
-    case MapLayer::Moisture:
-    case MapLayer::Relief:
-        image = paintClimateMap(map, display_.layer);
-        break;
-    case MapLayer::Elevation:
-        image = paintElevation(map);
-        break;
-    case MapLayer::Water:
-        image = paintWaterMap(map);
-        paintRivers(image, map, display_.flowArrows);
-        break;
-    }
-
-    if (!mapView_.setBackground(renderer_.get(), image, map.width, map.height)) {
+bool App::regenerate(const GenerationRequest& request, bool displayChanged) {
+    auto& generator = std::get<WorldGenerator>(source_);
+    const auto previous = generator.request();
+    const bool hadMap = generator.world().size.width > 0;
+    if (const auto error = generator.update(request)) {
+        error_ = error->field + " — " + error->message;
+        SDL_Log("%s", error_.c_str());
         return false;
     }
-    if (backgroundLayer(display_.layer) == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
-        biomeLegend_ = legend;
+    if ((displayChanged || !generator.changes().empty()) && !refreshMap()) {
+        // При ошибке загрузки текстуры возвращаем модель к видимой карте.
+        if (hadMap) { (void)generator.update(previous); }
+        return false;
     }
+    if (previous.seed != request.seed) { mapView_.clearSelection(); }
     return true;
 }
 
-const VisualMap* App::visibleTransport(const VisualMap& map) const {
-    return display_.layer == MapLayer::Terrain ? &map : nullptr;
+void App::openSplineWindow() {
+    if (splineWindow_) {
+        splineWindow_->raise();
+        return;
+    }
+    const auto display = SDL_GetDisplayForWindow(mainWindow_.window());
+    if (!splineWindow_.emplace().init("Сплайны рельефа", display, {780, 760}, {590, 520})) {
+        splineWindow_.reset();
+        error_ = "Не удалось открыть окно редактора сплайнов.";
+    }
+}
+
+bool App::drawEditor() {
+    auto request = std::get<WorldGenerator>(source_).request();
+    splineWindow_->beginFrame();
+    const bool edited = splineEditor_.draw(request.spec.terrain.splines);
+    splineWindow_->present();
+    if (edited && !regenerate(request)) { splineWindow_->redraw().request(); }
+    return edited;
 }
 
 void App::drawControls() {
-    const MapDisplay previousDisplay = display_;
-    bool worldChanged = false;
-    GenerationRequest request;
-    if (const auto* shown = std::get_if<GenerationOutcome>(&source_)) {
-        request = shown->request;
-        worldChanged = generationSection(request.seed, request.spec);
+    const auto* generator = std::get_if<WorldGenerator>(&source_);
+    Settings settings{.display = display_};
+    viewSection(settings.display, generator ? &generator->request().spec.terrain.splines : nullptr);
+
+    GenerationActions actions;
+    auto& request = settings.generation;
+    if (generator) {
+        request = generator->request();
+        actions = generationSection(request);
+        actions.changed |= settingsDialog_.draw(settings);
     } else {
-        snapshotInfo(viewOf(source_));
+        snapshotInfo(map());
     }
-    const bool displayChanged = viewSection(display_, viewOf(source_), mapView_.hasDecor());
-    if (worldChanged) {
-        if (!regenerate(request)) {
-            display_ = previousDisplay;
+
+    const auto previous = display_;
+    display_ = settings.display;
+    const bool displayChanged = previous.activeLayer() != display_.activeLayer() || previous.style != display_.style ||
+                                previous.activeMode() != display_.activeMode() ||
+                                previous.climateOpacity != display_.climateOpacity ||
+                                previous.flowArrows != display_.flowArrows;
+    if (actions.changed) {
+        const bool splinesChanged = generator->request().spec.terrain.splines != request.spec.terrain.splines;
+        if (!regenerate(request, displayChanged)) {
+            display_ = previous;
+        } else if (splineWindow_ && splinesChanged) {
+            splineWindow_->redraw().request();
         }
-    } else if (displayChanged) {
-        if (paintBackground(viewOf(source_))) {
-            error_.clear();
-        } else {
-            display_ = previousDisplay;
-            error_ = "Не удалось показать слой.";
-        }
+    } else if (displayChanged && !refreshMap()) {
+        display_ = previous;
     }
-    if (!error_.empty()) {
-        showMapError(error_);
-    }
+    if (actions.repeatSeed) { mainWindow_.redraw().request(); }
+    if (actions.openSplines) { openSplineWindow(); }
+    if (!error_.empty()) { showMapError(error_); }
 }
 
-void App::drawUi() {
+void App::drawMap() {
+    mainWindow_.beginFrame();
     const bool sidebarOpen = beginSidebar();
-    const float sidebarWidth = sidebarWidthInPixels();
+    auto* renderer = mainWindow_.renderer();
+    const float left = sidebarWidthInPixels();
+    int width = 0, height = 0;
+    SDL_GetRenderOutputSize(renderer, &width, &height);
+    mapView_.setViewport({left, 0.f, width - left, static_cast<float>(height)});
+    if (sidebarOpen) { drawControls(); }
 
-    int outputWidth = 0;
-    int outputHeight = 0;
-    SDL_GetRenderOutputSize(renderer_.get(), &outputWidth, &outputHeight);
-    const SDL_FRect viewport{sidebarWidth, 0.0f, static_cast<float>(outputWidth) - sidebarWidth,
-                             static_cast<float>(outputHeight)};
-    mapView_.setViewport(viewport);
-    if (sidebarOpen) {
-        drawControls();
+    // Заимствуем данные после всех изменений генератора в этом кадре.
+    const auto base = map();
+    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer, display_, base); }
+    if (!mapView_.prepareView(renderer, base, display_)) {
+        error_ = display_.threeD ? "Не удалось показать 3D." : "Не удалось загрузить участок карты.";
+        display_.threeD = false;
+        endSidebar();
+        mainWindow_.present();
+        return;
     }
-    // Ползунок мог заменить владельца карты. Ссылки нужны только до конца кадра.
-    const auto map = viewOf(source_);
-    const auto* transport = visibleTransport(map);
+    const auto current = mapView_.activeMap(base);
     if (sidebarOpen) {
-        if (transport) {
-            const auto* shown = std::get_if<GenerationOutcome>(&source_);
-            transportSection(map, roadNumber_, shown ? shown->request.spec.cityCount : 0);
-        }
-        if (display_.layer == MapLayer::Resources) {
-            resources_.drawLegend(mapView_.camera());
-        }
-        mapView_.drawMinimap(map);
-        inspectorSection(map, mapView_.selectedCell());
-        if (display_.layer == MapLayer::Terrain || display_.layer == MapLayer::Ground) {
-            biomeLegend_.draw();
-        } else if (display_.layer == MapLayer::Elevation) {
-            elevationLegend(map.level);
-        } else if (display_.layer == MapLayer::Water) {
-            waterLegend(map.rivers.size());
+        inspectorSection(current, mapView_.selectedCell());
+        if (display_.activeLayer() == MapLayer::Elevation) {
+            elevationLegend(current.level);
+        } else if (display_.activeLayer() == MapLayer::Water) {
+            waterLegend(current.generatedWorld() != nullptr);
         }
     }
     endSidebar();
-    if (display_.layer == MapLayer::Resources) {
-        resources_.drawMap(mapView_.camera(), viewport);
-    }
-    mapView_.drawCityLabels(transport, roadNumber_);
-    cellTooltip(map, mapView_.hoveredCell(transport));
+    cellTooltip(current, mapView_.hoveredCell());
+    mapView_.draw(renderer);
+    mainWindow_.present();
 }
 
 } // namespace genesis

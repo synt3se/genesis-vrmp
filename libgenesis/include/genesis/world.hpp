@@ -4,42 +4,44 @@
 #include <string_view>
 #include <vector>
 
-#include "genesis/biome.hpp"
-#include "genesis/causal_log.hpp"
+#include "genesis/cell_phenomena.hpp"
+#include "genesis/climate.hpp"
 #include "genesis/grid.hpp"
+#include "genesis/hydrology.hpp"
+#include "genesis/settlements.hpp"
+#include "genesis/terrain_splines.hpp"
 #include "genesis/water_bodies.hpp"
 
 namespace genesis {
 
-inline constexpr std::string_view GEN_VERSION = "v2";
+inline constexpr std::string_view GEN_VERSION = "v3";
+
+struct TerrainSample {
+    float continentalness = 0.f;
+    float erosion = 0.f;  // С учётом смещения, как на входе сплайна.
+    float peaksValleys = 0.f;
+    float temperatureNoise = 0.f;
+    float humidityNoise = 0.f;
+
+    bool operator==(const TerrainSample&) const = default;
+};
+
+[[nodiscard]] float terrainHeight(TerrainSample sample);
+[[nodiscard]] float terrainHeight(TerrainSample sample, const TerrainSplines& splines);
+[[nodiscard]] CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel,
+                                            float baseTemperature = Climate::defaultBaseTemperature,
+                                            float seasonalOffset = 0.f);
 
 struct Terrain {
     std::vector<float> elevation;
-    std::vector<float> uplift;
-
-    // И сток, и биомы используют один признак массива, известный сразу после расчёта рельефа.
-    [[nodiscard]] bool isMassif(int32_t cell) const {
-        return elevation[cell] >= .60f && uplift[cell] >= .21f;
-    }
-};
-
-struct Atmosphere {
-    std::vector<float> temperature;
-    std::vector<float> precipitation;
-};
-
-struct LandConditions {
-    std::vector<float> slope;
-    std::vector<float> relief;
-    std::vector<float> moisture;
-    std::vector<float> freshwaterInfluence;
-    std::vector<int32_t> freshwaterSource;  // Источник влаги на реке или озере, иначе -1.
-};
-
-struct BiomeMap {
-    // Только для суши. Вид водоёма определяет WaterBodies.
-    std::vector<Biome> ground;
-    std::vector<uint8_t> snow;
+    std::vector<TerrainSample> samples;
+    std::vector<CellPhenomena> phenomena;
+    float baseTemperature = Climate::defaultBaseTemperature;
+    float seasonalOffset = 0.f;
+    std::vector<Climate> climate; // До сезонной поправки.
+    // Эти два слоя заполняются после определения берегов всего участка.
+    std::vector<Biome> biomes;
+    std::vector<Resource> potentialResources;
 };
 
 struct World {
@@ -49,33 +51,26 @@ struct World {
 
     Terrain terrain;
     WaterBodies water;
-    Atmosphere atmosphere;
+    GridOrigin origin{};
     Hydrology hydro;
-    LandConditions land;
-    BiomeMap biomes;
-    std::vector<Resource> resource;
-    std::vector<int32_t> patch;  // Минимальный индекс клетки участка, -1 при отсутствии ресурса.
-
-    // Номер деревни служит индексом и для координат карты, и для данных о промысле.
-    std::vector<int32_t> cities;
     std::vector<Settlement> settlements;
-    std::vector<Trade> trades;
-    std::vector<RoadPath> roads;
-    CausalLog log;
+    std::vector<Road> roads;
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
-    [[nodiscard]] bool isOcean(int32_t cell) const { return water.at(cell) == WaterKind::Ocean; }
+    [[nodiscard]] bool isSea(int32_t cell) const { return water.at(cell) == WaterKind::Sea; }
 
-    [[nodiscard]] Biome groundAt(int32_t cell) const {
-        if (isWater(cell)) {
-            return isOcean(cell) ? Biome::Ocean : Biome::Lake;
-        }
-        return biomes.ground[cell];
+    // Условия генерации и текущая погода с сезонной поправкой.
+    [[nodiscard]] Climate generationClimateAt(int32_t cell) const;
+    [[nodiscard]] Climate climateAt(int32_t cell) const;
+    [[nodiscard]] Biome biomeAt(int32_t cell) const;
+    // Участок до выпадения снега и доступный сейчас ресурс.
+    [[nodiscard]] Resource potentialResourceAt(int32_t cell) const;
+    [[nodiscard]] Resource resourceAt(int32_t cell) const;
+    [[nodiscard]] CellPhenomena phenomenaAt(int32_t cell) const;
+    [[nodiscard]] bool hasSnow(int32_t cell) const {
+        return !terrain.phenomena.empty() && terrain.phenomena[cell].has(CellPhenomenon::Snow);
     }
-
-    [[nodiscard]] Biome biomeAt(int32_t cell) const {
-        return biomes.snow[cell] ? Biome::Snow : groundAt(cell);
-    }
+    [[nodiscard]] bool hasIce(int32_t cell) const { return phenomenaAt(cell).has(CellPhenomenon::Ice); }
 
     [[nodiscard]] float waterDepthAt(int32_t cell) const {
         // У затопленной клетки на отметке уровня глубина может быть нулевой.

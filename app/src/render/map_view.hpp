@@ -3,70 +3,83 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <optional>
 
+#include "cartography/terrain_assets.hpp"
 #include "render/camera.hpp"
-#include "render/city_labels.hpp"
-#include "render/decor_layer.hpp"
-#include "render/transport_layer.hpp"
+#include "render/resource_icons.hpp"
+#include "render/terrain_3d.hpp"
 #include "sdl_ptr.hpp"
-#include "ui/minimap.hpp"
+#include "terrain_cache.hpp"
 
 namespace genesis {
 
-    struct PixelImage;
+class MapView {
+public:
+    MapView();
+    bool setBackground(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display,
+                       const GenerationRequest* request);
+    bool prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display);
+    VisualMap activeMap(const VisualMap& base) const;
+    void setViewport(const SDL_FRect& area);
+    void draw(SDL_Renderer* renderer);
+    void drawMinimap(SDL_Renderer* renderer, const MapDisplay& display, const VisualMap& base);
 
-    class MapView {
-    public:
-        void loadCitySymbol(SDL_Renderer* renderer) { transport_.loadCitySymbol(renderer); }
+    void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
+    void clearHover() { mouse_.reset(); }
+    void clearSelection() { selectCell({}); }
+    int32_t hoveredCell() const;
+    int32_t selectedCell() const;
 
-        void setFeatures(SDL_Renderer* renderer, const VisualMap& map) {
-            // До следующего кадра координаты подписей ещё относятся к прежней карте.
-            labels_ = {};
-            decor_.rebuild(renderer, map);
-            transport_.updateCrossings(renderer, map);
-        }
+private:
+    void moveMouse(SDL_FPoint point, SDL_MouseButtonFlags buttons);
+    void handleButton(const SDL_MouseButtonEvent& button);
+    void zoom(const SDL_MouseWheelEvent& wheel);
+    void fit();
+    void clampCamera(std::optional<SDL_FPoint> anchor = {});
 
-        // Камера измеряет мир в клетках, даже если изображение имеет больше пикселей.
-        bool setBackground(SDL_Renderer* renderer, const PixelImage& image, int32_t columns, int32_t rows);
+    void updateCache();
+    bool prepareWindow(SDL_Renderer* renderer, const MapDisplay& display);
+    std::optional<SDL_Point> cellAt(SDL_FPoint point) const;
+    int32_t localIndex(std::optional<SDL_Point> cell) const;
+    void selectCell(std::optional<SDL_Point> cell);
+    void drawCellOutline(SDL_Renderer* renderer, std::optional<SDL_Point> cell, Pixel color) const;
 
-        // Событие в координатах окна, как его присылает SDL
-        void handleEvent(SDL_Renderer* renderer, const SDL_Event& event, const VisualMap* transport);
+    TerrainAssets assets_;
+    ResourceIcons icons_;
+    std::vector<ResourceLabel> labels2D_, labels3D_;
+    std::vector<SettlementLabel> settlementLabels2D_;
+    bool resources2D_ = false, resources3D_ = false;
+    bool settlements2D_ = false, settlements3D_ = false;
+    bool downsampledStreams_ = false;
+    PixelImage colors_;
+    PixelImage ground_;
+    int textureScale_ = 1;
+    SDL_FRect viewport_{};
+    bool threeD_ = false;
 
-        // Курсор ушёл на панель интерфейса
-        void clearHover() { mouseInWindow_ = false; }
+    Camera camera_;
+    bool autoFit_ = true;
+    TexturePtr texture_;
+    TexturePtr minimap_;
 
-        // Область окна под карту, в пикселях рендерера. Пока камеру не двигали,
-        // карта вписывается в неё заново при каждом изменении
-        void setViewport(const SDL_FRect& area);
-        const Camera& camera() const { return camera_; }
+    std::optional<TerrainCache> cache_;
+    std::optional<GenerationRequest> pending2D_;
+    World window_;
+    SDL_Rect painted_{};
+    PixelImage windowColors_;
+    bool repaint_ = false;
 
-        bool hasDecor() const { return decor_.available(); }
-        void draw(SDL_Renderer* renderer, const VisualMap* transport, int roadNumber, bool showDecor);
-        void drawMinimap(const VisualMap& map);
-        void drawCityLabels(const VisualMap* transport, int roadNumber);
+    OrbitCamera orbit_;
+    TerrainFrame frame_;
+    TexturePtr preview_;
+    bool frameDirty_ = true;
+    bool frameWireframe_ = false;
 
-        int32_t hoveredCell(const VisualMap* transport) const;
-        int32_t selectedCell() const { return selectedCell_; }
-        void clearSelection() { selectedCell_ = -1; }
-
-    private:
-        void fit();
-        int32_t cellAt(SDL_FPoint point, const VisualMap* transport) const;
-        void drawCellOutline(SDL_Renderer* renderer, int32_t cell, SDL_Color color) const;
-
-        int32_t columns_ = 0;
-        int32_t rows_ = 0;
-        TexturePtr texture_;
-        Minimap minimap_;
-        SDL_FRect viewport_{0.0f, 0.0f, 0.0f, 0.0f};
-        bool autoFit_ = true;
-        Camera camera_;
-        DecorLayer decor_;
-        TransportLayer transport_;
-        CityLabels labels_;
-        SDL_FPoint mouse_{0.0f, 0.0f};  // в координатах рендерера
-        bool mouseInWindow_ = false;
-        int32_t selectedCell_ = -1;
-    };
+    // Позиции мыши и область карты измеряются в пикселях рендерера.
+    std::optional<SDL_FPoint> mouse_;
+    std::optional<SDL_FPoint> press_;
+    std::optional<SDL_Point> selected_;
+};
 
 } // namespace genesis

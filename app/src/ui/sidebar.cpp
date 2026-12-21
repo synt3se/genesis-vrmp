@@ -2,7 +2,8 @@
 
 #include "imgui.h"
 
-#include "map_display.hpp"
+#include "cartography/map_image.hpp"
+#include "genesis/terrain_splines.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -13,40 +14,136 @@ constexpr float kSidebarWidthInFonts = 20.0f;
 constexpr float kSidebarMinWidthInFonts = 14.0f;
 constexpr float kSidebarMaxWidthShare = 0.4f;
 
-void layerSelector(MapLayer& layer, const VisualMap& map) {
-    struct Choice {
-        MapLayer value = MapLayer::Terrain;
-        const char* name = "";
-        bool available = true;
-    };
-    // У снимка сохранена только поверхность. Климат и основание под снегом есть у генератора.
-    const bool generated = map.generatedWorld() != nullptr;
-    const Choice choices[] = {
-        {MapLayer::Terrain, "Карта"}, {MapLayer::Elevation, "Высоты"}, {MapLayer::Water, "Вода"},
-        {MapLayer::Resources, "Ресурсы", !map.resource.empty()},
-        {MapLayer::Ground, "Земля без снега", generated}, {MapLayer::Temperature, "Температура", generated},
-        {MapLayer::Moisture, "Влажность", generated}, {MapLayer::Relief, "Равнины и склоны", generated}
-    };
-    const char* current = "";
-    for (const auto& choice : choices) {
-        if (layer == choice.value) {
-            current = choice.name;
-        }
+ImU32 uiColor(Pixel color) {
+    return IM_COL32(color[0], color[1], color[2], color[3]);
+}
+
+const char* biomeName(Biome biome) {
+    switch (biome) {
+    case Biome::Sea: return "Море";
+    case Biome::Lake: return "Озеро";
+    case Biome::Meadow: return "Луг";
+    case Biome::Forest: return "Лес";
+    case Biome::Beach: return "Пляж";
+    case Biome::Swamp: return "Болото";
+    case Biome::Desert: return "Пустыня";
+    case Biome::Taiga: return "Тайга";
+    case Biome::Mountain: return "Горы";
     }
-    ImGui::SetNextItemWidth(-1.0f);
-    if (!ImGui::BeginCombo("##layer", current)) {
+    return "";
+}
+
+void colorLabel(Pixel color, const char* text) {
+    const float side = ImGui::GetTextLineHeight();
+    ImGui::Dummy({side, side});
+    ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                              uiColor(color), 2.f);
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::TextUnformatted(text);
+}
+
+void biomeLegend() {
+    if (!ImGui::CollapsingHeader("Биомы")) { return; }
+    const int columns = ImGui::GetContentRegionAvail().x >= 16.f * ImGui::GetFontSize() ? 3 : 2;
+    if (ImGui::BeginTable("##biomes", columns, ImGuiTableFlags_SizingStretchSame)) {
+        for (auto biome : {Biome::Sea, Biome::Lake, Biome::Beach, Biome::Swamp, Biome::Meadow,
+                           Biome::Forest, Biome::Desert, Biome::Taiga, Biome::Mountain}) {
+            if (ImGui::TableNextColumn()) { biomeLabel(biome); }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Separator();
+    surfaceLabels(true, true);
+}
+
+void legendLabels(float width, const char* low, const char* high, const char* center = nullptr) {
+    const float left = ImGui::GetCursorPosX();
+    ImGui::TextUnformatted(low);
+    if (center) {
+        ImGui::SameLine(left + (width - ImGui::CalcTextSize(center).x) * .5f);
+        ImGui::TextUnformatted(center);
+    }
+    ImGui::SameLine(left + width - ImGui::CalcTextSize(high).x);
+    ImGui::TextUnformatted(high);
+}
+
+void heatmapLegend(MapMode mode) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (width <= 0.f) { return; }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float height = ImGui::GetTextLineHeight();
+    ImGui::Dummy(ImVec2(width, height));
+    auto* draw = ImGui::GetWindowDrawList();
+    constexpr int steps = 60;
+    ImU32 previous = uiColor(heatmapColor(mode, 0.f));
+    float left = start.x;
+    for (int i = 1; i <= steps; ++i) {
+        const float fraction = static_cast<float>(i) / steps;
+        const float right = start.x + width * fraction;
+        const ImU32 color = uiColor(heatmapColor(mode, fraction));
+        draw->AddRectFilledMultiColor({left, start.y}, {right, start.y + height},
+                                       previous, color, color, previous);
+        left = right;
+        previous = color;
+    }
+    if (mode == MapMode::Temperature) {
+        legendLabels(width, "−20 °C", "+40 °C", "+10 °C");
+    } else {
+        legendLabels(width, "0 %", "100 %", "50 %");
+    }
+}
+
+void grayscaleLegend(const char* low, const char* high, std::optional<float> mark = {}) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (width <= 0.0f) {
         return;
     }
-    for (const auto& [value, name, available] : choices) {
-        if (!available) { continue; }
-        if (ImGui::Selectable(name, value == layer)) {
-            layer = value;
-        }
-        if (layer == value) {
-            ImGui::SetItemDefaultFocus();
-        }
+    ImGui::Dummy(ImVec2(width, ImGui::GetTextLineHeight()));
+    const ImVec2 left = ImGui::GetItemRectMin();
+    const ImVec2 right = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilledMultiColor(left, right, IM_COL32_BLACK, IM_COL32_WHITE,
+                                  IM_COL32_WHITE, IM_COL32_BLACK);
+    if (mark) {
+        const float x = left.x + (right.x - left.x) * mark.value();
+        draw->AddLine(ImVec2(x, left.y), ImVec2(x, right.y), IM_COL32(255, 195, 70, 255), 2.0f);
     }
-    ImGui::EndCombo();
+    legendLabels(width, low, high);
+}
+
+void layerControls(MapDisplay& display, const TerrainSplines* splines) {
+    int layer = static_cast<int>(display.layer);
+    const char* layers[] = {
+        splines ? "Биомы и рельеф" : "Рельеф и вода", "Высоты", "Водоёмы",
+        "Континентальность (C)", "Эрозия (E)", "Пики и долины (P&V)"
+    };
+    // В снимке v2 нет полей шума.
+    const int count = splines ? IM_ARRAYSIZE(layers) : static_cast<int>(MapLayer::Continentalness);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##layer", &layer, layers, count);
+    display.layer = static_cast<MapLayer>(layer);
+    if (display.layer == MapLayer::Water) {
+        ImGui::Checkbox("Направление течения", &display.flowArrows);
+        ImGui::SetItemTooltip("%s", "Стрелки показывают, куда течёт река. Приблизь карту, чтобы увидеть их на мелких реках.");
+    } else if (display.layer == MapLayer::Continentalness && splines) {
+        const float coast = splines->coastContinentalness();
+        grayscaleLegend("-1  море", "материк  +1", (coast + 1.0f) * 0.5f);
+        ImGui::Text("Берег при C = %.3f", coast);
+    } else if (display.layer == MapLayer::Erosion) {
+        grayscaleLegend("-1  слабая", "сильная  +1");
+    } else if (display.layer == MapLayer::PeaksValleys) {
+        grayscaleLegend("-1  долина", "пик  +1");
+    }
+    if (display.threeD || display.layer == MapLayer::Terrain) {
+        ImGui::PushItemWidth(-ImGui::CalcTextSize("масштаб Z   ").x);
+        ImGui::SliderFloat("масштаб Z", &display.style.reliefExaggeration,
+                           0.0f, 80.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        if (display.layer == MapLayer::Terrain) {
+            ImGui::SliderFloat("свет", &display.style.ambient, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        }
+        ImGui::PopItemWidth();
+    }
+    if (splines && display.layer == MapLayer::Terrain) { biomeLegend(); }
 }
 
 } // namespace
@@ -72,36 +169,64 @@ void endSidebar() {
     ImGui::End();
 }
 
-bool viewSection(MapDisplay& display, const VisualMap& map, bool hasDecor) {
-    if (!ImGui::CollapsingHeader("Вид", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
+void biomeLabel(Biome biome) {
+    colorLabel(biomeColor(biome), biomeName(biome));
+}
+
+void surfaceLabels(bool snow, bool ice) {
+    if (snow) { colorLabel(kSnowColor, "Снег"); }
+    if (snow && ice) { ImGui::SameLine(); }
+    if (ice) { colorLabel(kIceColor, "Лёд"); }
+}
+
+void viewSection(MapDisplay& display, const TerrainSplines* splines) {
+    ImGui::Checkbox("3D", &display.threeD);
+    if (display.threeD) {
+        ImGui::SameLine();
+        ImGui::Checkbox("Сетка", &display.wireframe);
     }
-    const MapLayer previousLayer = display.layer;
-    layerSelector(display.layer, map);
-    if (display.layer == MapLayer::Temperature) {
-        ImGui::TextWrapped("Голубой: мороз. Оранжевый: тепло.");
-    } else if (display.layer == MapLayer::Moisture) {
-        ImGui::TextWrapped("От песочного к зелёному влажность растёт.");
-    } else if (display.layer == MapLayer::Relief) {
-        ImGui::TextWrapped("Зелёный: равнины. Охра: холмы. Коричневый: крутые склоны.");
+    if (splines && display.activeMode() == MapMode::Normal && display.layer == MapLayer::Terrain) {
+        const auto toggle = [](const char* label, bool& enabled) {
+            ImGui::SameLine();
+            const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                                ImGui::CalcTextSize(label).x;
+            if (ImGui::GetContentRegionAvail().x < width) { ImGui::NewLine(); }
+            ImGui::Checkbox(label, &enabled);
+        };
+        toggle("Ресурсы", display.resources);
+        ImGui::SetItemTooltip("%s", "Древесина в лесах и тайге, камень и железная руда в горах.\n"
+                                    "Зерно доступно на лугах без снега.\n"
+                                    "Приблизь карту, чтобы увидеть значки на мелких участках.");
+        toggle("Поселения", display.settlements);
+        ImGui::SetItemTooltip("Деревни, дороги и мосты. Выбери участок деревни,\n"
+                              "чтобы узнать расстояние до поля и леса.");
     }
-    bool changed = backgroundLayer(display.layer) != backgroundLayer(previousLayer);
-    if (display.layer == MapLayer::Water && !map.rivers.empty()) {
-        changed |= ImGui::Checkbox("Направление течения", &display.flowArrows);
-    }
-    if (display.layer == MapLayer::Terrain || display.layer == MapLayer::Ground) {
-        const float labelWidth = ImGui::CalcTextSize("рассеянный свет").x
-                               + ImGui::GetStyle().ItemInnerSpacing.x;
-        ImGui::PushItemWidth(-labelWidth);
-        changed |= ImGui::SliderFloat("рельеф", &display.style.reliefExaggeration, 0.0f, 80.0f, "%.0f");
-        changed |= ImGui::SliderFloat("рассеянный свет", &display.style.ambient, 0.0f, 1.0f, "%.2f");
-        ImGui::PopItemWidth();
-        if (hasDecor && display.layer == MapLayer::Terrain) {
-            ImGui::Checkbox("Декор", &display.showDecor);
+    if (!display.threeD && splines) {
+        auto& mode = display.mode2D;
+        if (ImGui::RadioButton("Обычная карта", mode == MapMode::Normal)) {
+            mode = MapMode::Normal;
+            display.layer = MapLayer::Terrain;
         }
+        if (ImGui::RadioButton("Температура", mode == MapMode::Temperature)) { mode = MapMode::Temperature; }
+        if (ImGui::RadioButton("Влажность", mode == MapMode::Humidity)) { mode = MapMode::Humidity; }
     }
-    ImGui::TextDisabled("ПКМ: сдвиг, колесо: зум, Home: центр");
-    return changed;
+    if (splines && display.activeMode() != MapMode::Normal) {
+        heatmapLegend(display.activeMode());
+        float percent = display.climateOpacity * 100.f;
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Наложение   ").x);
+        if (ImGui::SliderFloat("Наложение", &percent, 0.f, 100.f, "%.0f %%", ImGuiSliderFlags_AlwaysClamp)) {
+            display.climateOpacity = percent / 100.f;
+        }
+        ImGui::SetItemTooltip("%s", "0 % — обычная карта с биомами и тенями.\n100 % — только цвета шкалы.");
+    } else {
+        layerControls(display, splines);
+    }
+    if (display.threeD) {
+        ImGui::TextDisabled("ЛКМ: поворот, ПКМ: сдвиг");
+    } else {
+        ImGui::TextDisabled("%s", splines ? "ПКМ: свободный сдвиг по миру" : "ПКМ: сдвиг");
+    }
+    ImGui::TextDisabled("Колесо: зум, Home: центр");
 }
 
 void snapshotInfo(const VisualMap& map) {
@@ -114,14 +239,14 @@ void showMapError(const std::string& message) {
     ImGui::TextWrapped("%s", message.c_str());
 }
 
-void waterLegend(std::size_t riverSegments) {
+void waterLegend(bool generated) {
     if (!ImGui::CollapsingHeader("Вода на карте", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    ImGui::TextUnformatted("Синим — море, бирюзовым — озёра.");
-    ImGui::TextUnformatted("Чем темнее вода, тем глубже.");
-    ImGui::TextUnformatted("Голубые линии — реки.");
-    ImGui::Text("Речных отрезков: %zu", riverSegments);
+    ImGui::TextWrapped("Море показано синим, озёра — бирюзовым, реки — голубым.");
+    if (generated) { surfaceLabels(false, true); }
+    ImGui::TextWrapped("Чем темнее открытая вода в море или озере, тем глубже.");
+    ImGui::TextWrapped("Выбери клетку реки, чтобы узнать направление течения.");
 }
 
 void elevationLegend(std::optional<float> level) {
@@ -129,24 +254,7 @@ void elevationLegend(std::optional<float> level) {
         return;
     }
 
-    const float width = ImGui::GetContentRegionAvail().x;
-    if (width <= 0.0f) {
-        return;
-    }
-    ImGui::Dummy(ImVec2(width, ImGui::GetTextLineHeight()));
-    const ImVec2 left = ImGui::GetItemRectMin();
-    const ImVec2 right = ImGui::GetItemRectMax();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilledMultiColor(left, right, IM_COL32_BLACK, IM_COL32_WHITE,
-                                  IM_COL32_WHITE, IM_COL32_BLACK);
-    if (level) {
-        const float seaX = left.x + (right.x - left.x) * level.value();
-        draw->AddLine(ImVec2(seaX, left.y), ImVec2(seaX, right.y), IM_COL32(255, 195, 70, 255), 2.0f);
-    }
-    ImGui::TextUnformatted("0");
-    ImGui::SameLine();
-    ImGui::SetCursorScreenPos(ImVec2(right.x - ImGui::CalcTextSize("1").x, ImGui::GetCursorScreenPos().y));
-    ImGui::TextUnformatted("1");
+    grayscaleLegend("0", "1", level);
     if (level) {
         ImGui::Text("Уровень моря %.3f", *level);
     } else {

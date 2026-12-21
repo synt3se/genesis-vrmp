@@ -1,22 +1,85 @@
 #include "genesis/water_bodies.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <queue>
 
-#include "genesis/grid.hpp"
-#include "genesis/sea_level.hpp"
-
 namespace genesis {
+namespace {
 
-WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, double waterFraction)
-    : size_(size), level_(findSeaLevel(elevation, waterFraction)),
+// Вместо отдельных клеток кладём в очередь горизонтальные отрезки воды.
+struct WaterRun {
+    int32_t left;
+    int32_t right;
+    int32_t y;
+};
+
+void classifyBySpan(GridSize size, std::span<const float> elevation, float level, int32_t span,
+                    std::span<WaterKind> cells) {
+    std::queue<WaterRun> pending;
+    std::vector<WaterRun> lake;
+    // При обходе временно помечаем воду морем. Список для перекраски нужен,
+    // только пока ширина и высота связной области меньше порога.
+    const auto unvisited = [&](int32_t cell) {
+        return elevation[cell] <= level && cells[cell] == WaterKind::Dry;
+    };
+    const auto markRun = [&](int32_t x, int32_t y) {
+        const auto row = y * size.width;
+        int32_t left = x, right = x;
+        while (left > 0 && unvisited(row + left - 1)) { --left; }
+        while (right + 1 < size.width && unvisited(row + right + 1)) { ++right; }
+        std::fill(cells.begin() + row + left, cells.begin() + row + right + 1, WaterKind::Sea);
+        pending.push({left, right, y});
+        return right;
+    };
+
+    for (int32_t y = 0; y < size.height; ++y) {
+        for (int32_t x = 0; x < size.width; ++x) {
+            if (!unvisited(idx(x, y, size.width))) { continue; }
+            int32_t xmin = x, xmax = x;
+            x = markRun(x, y);
+            bool sea = false;
+            lake.clear();
+            while (!pending.empty()) {
+                const auto run = pending.front();
+                pending.pop();
+                if (!sea) {
+                    xmin = std::min(xmin, run.left);
+                    xmax = std::max(xmax, run.right);
+                    // Обход начинается с самой верхней строки водоёма y.
+                    sea = xmax - xmin + 1 >= span || run.y - y + 1 >= span;
+                    if (!sea) { lake.push_back(run); }
+                }
+                // Пересечение по X даёт соседство по стороне и исключает диагонали.
+                for (auto line : {run.y - 1, run.y + 1}) {
+                    if (line < 0 || line >= size.height) { continue; }
+                    for (int32_t col = run.left; col <= run.right; ++col) {
+                        if (unvisited(idx(col, line, size.width))) { col = markRun(col, line); }
+                    }
+                }
+            }
+            if (!sea) {
+                for (const auto run : lake) {
+                    const auto row = run.y * size.width;
+                    std::fill(cells.begin() + row + run.left, cells.begin() + row + run.right + 1, WaterKind::Lake);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, const TerrainSplines& splines,
+                         int32_t seaSpan)
+    : size_(size), level_(splines.coastHeight()), seaSpan_(std::max(0, seaSpan)),
       cells_(elevation.size(), WaterKind::Dry) {
-    const int32_t w = size.width;
-    const int32_t h = size.height;
-    assert(w > 0 && h > 0 && static_cast<uint64_t>(w) * h == elevation.size());
-    if (!level_) {
+    assert(size.width > 0 && size.height > 0 && static_cast<uint64_t>(size.width) * size.height == elevation.size());
+    if (seaSpan_ > 0) {
+        classifyBySpan(size, elevation, *level_, seaSpan_, cells_);
         return;
     }
+    const int32_t w = size.width, h = size.height;
 
     // У свободного рельефа выход в море возможен на любой стороне карты.
     std::queue<int32_t> coast;
@@ -27,7 +90,7 @@ WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, double
                 continue;
             }
             if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
-                cells_[cell] = WaterKind::Ocean;
+                cells_[cell] = WaterKind::Sea;
                 coast.push(cell);
             } else {
                 cells_[cell] = WaterKind::Lake;
@@ -41,7 +104,7 @@ WaterBodies::WaterBodies(GridSize size, std::span<const float> elevation, double
         for (const int32_t next : neighbors4(size, cell)) {
             if (next >= 0 && cells_[next] == WaterKind::Lake) {
                 // Отмечаем при добавлении, чтобы две волны обхода не поставили клетку в очередь дважды.
-                cells_[next] = WaterKind::Ocean;
+                cells_[next] = WaterKind::Sea;
                 coast.push(next);
             }
         }

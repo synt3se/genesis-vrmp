@@ -2,7 +2,7 @@
 
 #include "imgui.h"
 
-#include "genesis/world_spec.hpp"
+#include "genesis/generation.hpp"
 
 namespace genesis {
 namespace {
@@ -13,74 +13,84 @@ bool slider(const char* label, int32_t& value, limits::Range<int32_t> range, con
     return ImGui::SliderScalar(label, ImGuiDataType_S32, &value, &range.min, &range.max, format, kClamp);
 }
 
-bool slider(const char* label, float& value, limits::Range<float> range, const char* format = "%.3f") {
+bool slider(const char* label, float& value, limits::Range<float> range, const char* format = "%.0f м") {
     return ImGui::SliderFloat(label, &value, range.min, range.max, format, kClamp);
 }
 
-bool slider(const char* label, double& value, limits::Range<double> range, const char* format = "%.2f") {
-    return ImGui::SliderScalar(label, ImGuiDataType_Double, &value, &range.min, &range.max, format, kClamp);
-}
-
-bool terrainControls(TerrainSettings& t) {
-    ImGui::PushItemWidth(-ImGui::CalcTextSize("частота низин   ").x);
-    bool changed = slider("частота низин", t.lowlandFrequency, limits::lowlandFrequency);
-    changed |= slider("гребни", t.ridgeFrequency, limits::ridgeFrequency);
-    changed |= slider("поле эрозии", t.erosionFrequency, limits::erosionFrequency);
-    changed |= slider("эрозия", t.erosion, limits::erosion);
-    changed |= slider("подъём гор", t.mountainLift, limits::mountainLift);
-    changed |= slider("основание", t.baseAmplitude, limits::baseAmplitude);
-    changed |= slider("подножия", t.foothillHeight, limits::foothillHeight, "%.3f");
-    changed |= slider("долины", t.valleyDepth, limits::valleyDepth);
-    changed |= ImGui::Checkbox("Растянуть высоты до 0...1", &t.normalize);
+bool temperatureControls(TerrainSettings& terrain) {
+    constexpr auto baseLabel = "Базовая температура";
+    constexpr auto seasonLabel = "Сезонная поправка";
+    const float labelWidth = ImGui::CalcTextSize(baseLabel).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    const bool narrow = ImGui::GetContentRegionAvail().x < labelWidth + 6.f * ImGui::GetFontSize();
+    ImGui::PushItemWidth(narrow ? -1.f : -labelWidth);
+    if (narrow) { ImGui::TextUnformatted(baseLabel); }
+    bool changed = slider(narrow ? "##baseTemperature" : baseLabel, terrain.baseTemperature,
+                          limits::baseTemperature, "%+.1f °C");
+    ImGui::SetItemTooltip("%s", "Температура на уровне воды до поправок на местный климат и высоту.\n"
+                                "Пустыни возникают при местной температуре от +18 °C и влажности ниже 32 %.");
+    if (narrow) { ImGui::TextUnformatted(seasonLabel); }
+    changed |= slider(narrow ? "##seasonalOffset" : seasonLabel, terrain.seasonalOffset,
+                      limits::seasonalOffset, "%+.1f °C");
+    ImGui::SetItemTooltip("Прибавляется к температуре каждой клетки после генерации.\n"
+                          "Меняет снег, лёд и вид леса. Границы пустынь и болот сохраняются.\n"
+                          "Ctrl + щелчок — ввести точное значение.");
     ImGui::PopItemWidth();
     return changed;
 }
 
-bool climateControls(ClimateSettings& climate) {
-    ImGui::PushItemWidth(-ImGui::CalcTextSize("температура   ").x);
-    bool changed = slider("масштаб", climate.biomeScale, limits::biomeScale, "%d%%");
-    ImGui::SetItemTooltip("Масштаб зон осадков. Чем больше, тем крупнее леса и луга в среднем.");
-    changed |= slider("температура", climate.temperature, limits::temperature, "%.1f °C");
-    ImGui::SetItemTooltip("Температура на высоте 0.25. При подъёме на 0.1 холоднее на 3.2 °C.");
-    const char* winds[] = {"На запад", "Без ветра", "На восток"};
-    int wind = climate.wind - limits::wind.min;
-    if (ImGui::Combo("ветер", &wind, winds, 3)) {
-        climate.wind = wind + limits::wind.min;
-        changed = true;
-    }
+bool terrainControls(TerrainSettings& t) {
+    ImGui::TextUnformatted("Масштабы шума");
+    ImGui::PushItemWidth(-ImGui::CalcTextSize("пики и долины   ").x);
+    bool changed = slider("материки", t.continentalnessScale, limits::continentalnessScale);
+    ImGui::SetItemTooltip("Чем меньше масштаб, тем чаще встречаются отдельные озёра.\n"
+                          "Площадь воды регулируется узлом «Берег» в редакторе сплайнов.");
+    changed |= slider("эрозия", t.erosionScale, limits::erosionScale);
+    ImGui::SetItemTooltip("Размер областей с разной прочностью грунта.");
+    changed |= slider("пики и долины", t.peaksValleysScale, limits::peaksValleysScale);
+    ImGui::SetItemTooltip("При большем масштабе вершины и долины расположены дальше друг от друга.");
+    changed |= slider("температура", t.temperatureScale, limits::temperatureScale);
+    ImGui::SetItemTooltip("Чем больше масштаб, тем шире тёплые и холодные области.");
+    changed |= slider("влажность", t.humidityScale, limits::humidityScale);
+    ImGui::SetItemTooltip("Чем больше масштаб, тем шире влажные и сухие области.");
+    changed |= slider("сдвиг эрозии", t.erosionBias, limits::erosionBias, "%+.2f");
+    ImGui::SetItemTooltip("Чем выше эрозия, тем слабее грунт и тем ниже горы.");
     ImGui::PopItemWidth();
     return changed;
 }
 
 } // namespace
 
-bool generationSection(uint64_t& seed, WorldSpec& spec) {
+GenerationActions generationSection(GenerationRequest& request) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
-        return false;
+        return {};
     }
+    GenerationActions actions;
+    auto& spec = request.spec;
     const uint64_t seedStep = 1;
-    bool changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &seed, &seedStep);
-    changed |= slider("ширина", spec.width, limits::side);
-    changed |= slider("высота", spec.height, limits::side);
-    changed |= slider("доля воды", spec.waterFraction, limits::waterFraction);
-    ImGui::SetItemTooltip("Вода займёт не более %.0f%% карты. Клетки одной высоты затапливаются вместе.",
-                          100.0 * spec.waterFraction);
-    changed |= slider("поселения", spec.cityCount, limits::cityCount);
-    if (ImGui::TreeNode("Рельеф")) {
-        changed |= terrainControls(spec.terrain);
-        ImGui::TreePop();
-    }
-    if (ImGui::TreeNodeEx("Климат и биомы", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= climateControls(spec.climate);
+    actions.changed = ImGui::InputScalar("seed", ImGuiDataType_U64, &request.seed, &seedStep);
+    // Только кнопки +/- у seed поддерживают автоповтор при удержании.
+    actions.repeatSeed = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                         !ImGui::GetIO().WantTextInput;
+    actions.changed |= slider("ширина", spec.width, limits::side);
+    ImGui::SetItemTooltip("Ширина стартовой области и 3D-карты. В 2D можно выйти за её пределы.");
+    actions.changed |= slider("высота", spec.height, limits::side);
+    ImGui::SetItemTooltip("Высота стартовой области и 3D-карты. В 2D можно выйти за её пределы.");
+    const GridSize size{spec.width, spec.height};
+    ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
+                       kCellSizeMeters, kCellSizeMeters);
+    actions.changed |= temperatureControls(spec.terrain);
+    if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
+        actions.changed |= terrainControls(spec.terrain);
+        actions.openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));
         ImGui::TreePop();
     }
     if (ImGui::SmallButton("Сбросить настройки")) {
-        spec = WorldSpec{};
-        changed = true;
+        request = {.seed = request.seed};
+        actions.changed = true;
     }
     ImGui::SameLine();
     ImGui::TextDisabled("Пробел: seed +1");
-    return changed;
+    return actions;
 }
 
 } // namespace genesis

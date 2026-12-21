@@ -4,24 +4,20 @@
 #include <iosfwd>
 #include <vector>
 
-#include "genesis/biome.hpp"
-#include "genesis/features.hpp"
+#include "genesis/hydrology.hpp"
+#include "genesis/water_bodies.hpp"
 
 namespace genesis {
 
-// Формат v1 хранит видимую поверхность. Восстановить по ней климат и причины нельзя.
+// Снимок v2 хранит готовые отрезки рек, но не расчётные поля стока.
 struct Snapshot {
     int32_t width = 0;
     int32_t height = 0;
     uint64_t seed = 0;
-    double waterFraction = 0.0;
     float seaLevel = 0.0f;
     std::vector<float> elevation;
-    std::vector<Biome> biome;
+    std::vector<WaterKind> water;
     std::vector<float> depths;
-    std::vector<Resource> resource;
-    std::vector<int32_t> cities;
-    std::vector<RoadPath> roads;
     std::vector<RiverSegment> rivers;
 };
 
