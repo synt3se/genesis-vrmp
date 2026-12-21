@@ -1,7 +1,8 @@
-GENESIS_SETTINGS 8
+GENESIS_SETTINGS 9
 seed 42
 width 128
 height 128
+populationDensity 0.75
 continentalnessScale 1920
 erosionScale 1792
 peaksValleysScale 896

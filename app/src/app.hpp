@@ -37,6 +37,7 @@ private:
     std::optional<UiWindow> splineWindow_;
     SplineEditor splineEditor_;
     SettingsDialog settingsDialog_;
+    std::optional<float> pendingDensity_;
     std::variant<WorldGenerator, Snapshot> source_;
     MapDisplay display_;
     MapView mapView_;

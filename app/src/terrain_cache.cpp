@@ -24,21 +24,23 @@ TerrainCache::TerrainCache(std::size_t capacity) : capacity_(std::max<std::size_
     request_.spec.width = request_.spec.height = tileSide;
 }
 
-bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, World* window, int32_t padding) {
+bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, World* window, int32_t padding,
+                             float populationDensity) {
     const auto& before = request_.spec.terrain;
     bool rebuild = true;
     if (seed != request_.seed) {
         tiles_.clear();
         recent_.clear();
         start_ = {};
-    } else if (settings == before) {
+    } else if (settings == before && request_.spec.populationDensity == populationDensity) {
         return false;
     } else if (window && window->seed == seed && !window->terrain.samples.empty() && sameHeights(before, settings)) {
-        updateClimate(*window, before, settings, padding);
+        updateWorldLayers(*window, before, {.terrain = settings, .populationDensity = populationDensity}, padding);
         rebuild = false;
     }
     request_.seed = seed;
     request_.spec.terrain = settings;
+    request_.spec.populationDensity = populationDensity;
     return rebuild;
 }
 
@@ -108,6 +110,7 @@ bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& wo
     cacheLandCover(world);
     static_assert(kSeaSpan >= kRiverPadding);
     buildScrollingHydrology(world);
+    world.settlementSites.clear();
     world.settlements.clear();
     world.roads.clear();
     return true;
@@ -132,6 +135,7 @@ const World* TerrainCache::minimap(GridSize area) {
 bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world, int32_t padding) {
     if (padding < 0 || 2LL * padding >= std::min(size.width, size.height)) { return false; }
     if (!assembleLandscape(origin, size, world)) { return false; }
+    world.populationDensity = request_.spec.populationDensity;
     placeSettlements(world);
     buildRoads(world, true, padding);
     return true;

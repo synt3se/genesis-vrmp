@@ -256,9 +256,15 @@ in 2D and 3D. It starts on and works independently of **Ресурсы**. Select
 village cell to see the area in hectares and walking distances to fields and
 woodland. Select a road or bridge to see where it leads.
 
-Each 128 × 128 district can have **zero or one village**, 7 cells (112 m)
-across. The seed and district coordinates leave about a quarter of districts
-unsettled. In the rest, the generator looks for a suitable site.
+Under **Генерация**, **Плотность населения** sets the target density from
+**0 to 4 villages per 128 × 128 district** (about 4.2 km²). Release the slider
+to apply the value. At 0 all villages and roads disappear. The default of 0.75
+keeps the previous placement. At 1.5, districts get one or two villages where
+space and resources allow. Increasing density keeps existing villages in place
+and connects new ones to the road network.
+
+Each village is 7 cells (112 m) across. Within a district, centers are at
+least 24 cells (384 m) apart.
 The entire site must fit on gently sloping meadow clear of fields and rivers.
 From its edge, a grain field must be within 10 steps (160 m) and forest or
 taiga within 20 steps (320 m). Each step crosses a shared cell edge on land.
@@ -319,7 +325,7 @@ Press Enter to confirm or Escape to cancel. To try the import, open
 [`assets/demo/terrain-settings.txt`](assets/demo/terrain-settings.txt) for the default
 terrain with seed 42.
 
-The `GENESIS_SETTINGS 8` text format stores the seed, grid dimensions, five noise
+The `GENESIS_SETTINGS 9` text format stores the seed, grid dimensions, population density, five noise
 scales, base temperature, seasonal offset, erosion bias and every spline knot
 and height. It also stores the layer, 3D, wireframe, resource visibility, river
 flow arrows, settlement visibility, 2D mode, climate overlay opacity, vertical scale and lighting controls.
@@ -331,6 +337,7 @@ history stay local to the session.
 Import validates the entire file before updating the map and any open spline editor.
 If validation fails, the dialog reports the affected field and the current map stays
 unchanged. Settings are available only for generated maps. Use `--map` for v2 snapshots.
+Versions 1 through 8 load with `populationDensity` set to 0.75.
 Versions 1 through 7 load with settlements and roads visible.
 Versions 1 through 6 load with a seasonal offset of 0 °C.
 Versions 1 through 5 use the original base temperature of +14 °C.
@@ -349,6 +356,7 @@ valid map intact. An explicit `generate(request)` starts over.
 
 | Edit | What the generator recalculates |
 | --- | --- |
+| Population density | Selects villages from cached sites. Roads update only when the selection changes. |
 | Seasonal offset | Snow, ice and the forest/taiga distinction. Grain availability follows snow cover. |
 | Base temperature | Climate and surface conditions using the saved noise, heights and water. |
 | Temperature noise scale | The temperature noise field and the same steps as a base temperature edit. |

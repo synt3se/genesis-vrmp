@@ -19,7 +19,7 @@ constexpr std::array<std::string_view, 6> kLayers{
     "terrain", "elevation", "water", "continentalness", "erosion", "peaksValleys"
 };
 constexpr std::array<std::string_view, 3> kModes{"normal", "temperature", "humidity"};
-constexpr int kVersion = 8;
+constexpr int kVersion = 9;
 
 constexpr const auto& names(MapLayer) { return kLayers; }
 constexpr const auto& names(MapMode) { return kModes; }
@@ -56,6 +56,7 @@ void fields(auto& settings, int version, auto field) {
     field("seed", settings.generation.seed);
     field("width", spec.width);
     field("height", spec.height);
+    if (version >= 9) { field("populationDensity", spec.populationDensity); }
     field("continentalnessScale", t.continentalnessScale);
     field("erosionScale", t.erosionScale);
     field("peaksValleysScale", t.peaksValleysScale);

@@ -28,7 +28,8 @@ public:
 
     // Возвращает true, если нужно собрать окно заново. Для текущего окна
     // передаём тот же запас, что при assemble, чтобы сохранить охват дорог.
-    bool configure(uint64_t seed, const TerrainSettings& settings, World* window = nullptr, int32_t padding = 0);
+    bool configure(uint64_t seed, const TerrainSettings& settings, World* window = nullptr, int32_t padding = 0,
+                   float populationDensity = kDefaultPopulationDensity);
     // Для миниатюры достаточно рельефа, водоёмов и русел.
     [[nodiscard]] bool assembleLandscape(GridOrigin origin, GridSize size, World& world);
     // Начальный участок с запасом kSeaSpan. Обновляется только при показе миниатюры.

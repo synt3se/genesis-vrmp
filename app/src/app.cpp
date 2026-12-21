@@ -125,7 +125,7 @@ void App::drawControls() {
     auto& request = settings.generation;
     if (generator) {
         request = generator->request();
-        actions = generationSection(request);
+        actions = generationSection(request, pendingDensity_);
         actions.changed |= settingsDialog_.draw(settings);
     } else {
         snapshotInfo(map());

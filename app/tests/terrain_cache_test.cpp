@@ -341,6 +341,41 @@ TEST_CASE("Смена масштаба климата обновляет сох�
     CHECK(first.terrain.samples != second.terrain.samples);
 }
 
+TEST_CASE("Плотность сохраняется в прокручиваемом окне, смена сезона и повторная сборка дают те же деревни") {
+    TerrainCache cache;
+    TerrainSettings settings;
+    constexpr GridOrigin origin{-128, 0};
+    constexpr GridSize size{384, 128};
+    constexpr int pad = 16;
+    World world;
+    cache.configure(42, settings);
+    REQUIRE(cache.assemble(origin, size, world, pad));
+    const auto generated = cache.generatedTiles();
+    const auto* heights = world.terrain.elevation.data();
+    const auto* sites = world.settlementSites.data();
+    REQUIRE_FALSE(cache.configure(42, settings, &world, pad, 0.f));
+    CHECK(world.settlements.empty());
+    CHECK(world.roads.empty());
+    settings.seasonalOffset = -34.f;
+    REQUIRE_FALSE(cache.configure(42, settings, &world, pad, 4.f));
+    CHECK(world.terrain.elevation.data() == heights);
+    CHECK(world.settlementSites.data() == sites);
+    CHECK(world.settlements.size() > 3);
+    REQUIRE_FALSE(world.roads.empty());
+    const auto dense = world;
+    REQUIRE(cache.assemble({}, {128, 128}, world));
+    REQUIRE(cache.assemble(origin, size, world, pad));
+    CHECK(cache.generatedTiles() == generated);
+    checkLandscape(world, dense);
+    settings.humidityScale = 512.f;
+    REQUIRE_FALSE(cache.configure(42, settings, &world, pad, 2.5f));
+    TerrainCache reference;
+    reference.configure(42, settings, nullptr, 0, 2.5f);
+    World fresh;
+    REQUIRE(reference.assemble(origin, size, fresh, pad));
+    checkLandscape(world, fresh);
+}
+
 TEST_CASE("Изменения климата обновляют собранное окно и отложенные блоки при прокрутке") {
     TerrainCache cache;
     TerrainSettings settings;

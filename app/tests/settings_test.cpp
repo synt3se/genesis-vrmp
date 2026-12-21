@@ -17,6 +17,7 @@ Settings editedSettings() {
     Settings settings;
     settings.generation.seed = std::numeric_limits<uint64_t>::max();
     settings.generation.spec = {.width = 73, .height = 129, .terrain = {1702.125f, 915.f, 333.f, -.12345678f}};
+    settings.generation.spec.populationDensity = 2.375f;
     settings.generation.spec.terrain.temperatureScale = 3048.125f;
     settings.generation.spec.terrain.humidityScale = 932.8125f;
     settings.generation.spec.terrain.baseTemperature = -7.625f;
@@ -37,6 +38,7 @@ void checkSettings(const Settings& actual, const Settings& expected) {
     CHECK(actual.generation.seed == expected.generation.seed);
     CHECK(actual.generation.spec.width == expected.generation.spec.width);
     CHECK(actual.generation.spec.height == expected.generation.spec.height);
+    CHECK(actual.generation.spec.populationDensity == expected.generation.spec.populationDensity);
     CHECK(actual.generation.spec.terrain == expected.generation.spec.terrain);
     CHECK(actual.display.layer == expected.display.layer);
     CHECK(actual.display.style == expected.display.style);
@@ -70,7 +72,7 @@ TEST_CASE("Параметры генерации, сплайны и вид ка�
     }
 }
 
-TEST_CASE("Версия 8 сохраняет климат и настройки 2D при просмотре в 3D") {
+TEST_CASE("Версия 9 сохраняет плотность населения, климат и настройки 2D при просмотре в 3D") {
     auto settings = editedSettings();
     for (auto [mode, name] : {std::pair{MapMode::Normal, "normal"},
                               std::pair{MapMode::Temperature, "temperature"},
@@ -78,7 +80,8 @@ TEST_CASE("Версия 8 сохраняет климат и настройки 
         settings.display.mode2D = mode;
         std::stringstream saved;
         REQUIRE_FALSE(writeSettings(saved, settings));
-        CHECK(saved.view().starts_with("GENESIS_SETTINGS 8\n"));
+        CHECK(saved.view().starts_with("GENESIS_SETTINGS 9\n"));
+        CHECK(saved.view().find("height 129\npopulationDensity 2.375\ncontinentalnessScale ") != std::string_view::npos);
         CHECK(saved.view().find("wireframe 0\nresources 0\nflowArrows 1\nsettlements 0\n") != std::string_view::npos);
         CHECK(saved.view().find("temperatureScale 3048.125\nhumidityScale 932.8125\n"
                                 "baseTemperature -7.625\nseasonalOffset 12.375\n") != std::string_view::npos);
@@ -87,6 +90,18 @@ TEST_CASE("Версия 8 сохраняет климат и настройки 
         Settings loaded;
         REQUIRE_FALSE(readSettings(saved, loaded));
         checkSettings(loaded, settings);
+    }
+}
+
+TEST_CASE("Сохраняются обе границы плотности от 0 до 4 деревень на район") {
+    for (float density : {0.f, 4.f}) {
+        Settings settings;
+        settings.generation.spec.populationDensity = density;
+        std::stringstream saved;
+        REQUIRE_FALSE(writeSettings(saved, settings));
+        Settings loaded;
+        REQUIRE_FALSE(readSettings(saved, loaded));
+        CHECK(loaded.generation.spec.populationDensity == density);
     }
 }
 
@@ -125,6 +140,7 @@ TEST_CASE("Старые версии сохраняют рельеф и полу
     SUBCASE("Версия 5 без базовой температуры") { version = 5; }
     SUBCASE("Версия 6 без сезонной поправки") { version = 6; }
     SUBCASE("Версия 7 без поселений") { version = 7; }
+    SUBCASE("Версия 8 без плотности населения") { version = 8; }
     std::stringstream legacy;
     legacy << "GENESIS_SETTINGS " << version << "\nseed 71\nwidth 96\nheight 120\n"
               "continentalnessScale 1536\nerosionScale 1152\npeaksValleysScale 512\n";
@@ -143,11 +159,13 @@ TEST_CASE("Старые версии сохраняют рельеф и полу
     legacy << "threeD 0\nwireframe 1\n";
     if (version >= 4) { legacy << "resources 0\n"; }
     if (version >= 5) { legacy << "flowArrows 1\n"; }
+    if (version >= 8) { legacy << "settlements 0\n"; }
     legacy << "reliefExaggeration 24\nambient 0.5\nend\n";
     auto loaded = editedSettings();
     REQUIRE_FALSE(readSettings(legacy, loaded));
     const auto& terrain = loaded.generation.spec.terrain;
     CHECK(loaded.generation.seed == 71);
+    CHECK(loaded.generation.spec.populationDensity == .75f);
     CHECK(terrain.continentalnessScale == 1536.f);
     CHECK(terrain.splines.coastContinentalness() == -.18f);
     CHECK(terrain.splines.heights[6][1][3] == .71f);
@@ -160,7 +178,7 @@ TEST_CASE("Старые версии сохраняют рельеф и полу
     CHECK(loaded.display.climateOpacity == (version >= 3 ? .25f : .55f));
     CHECK(loaded.display.resources == (version < 4));
     CHECK(loaded.display.flowArrows == (version >= 5));
-    CHECK(loaded.display.settlements);
+    CHECK(loaded.display.settlements == (version < 8));
 
     auto missingFields = legacy.str();
     missingFields.replace(0, missingFields.find('\n'), "GENESIS_SETTINGS " + std::to_string(version + 1));
@@ -169,7 +187,8 @@ TEST_CASE("Старые версии сохраняют рельеф и полу
 
     std::stringstream upgraded;
     REQUIRE_FALSE(writeSettings(upgraded, loaded));
-    CHECK(upgraded.view().starts_with("GENESIS_SETTINGS 8\n"));
+    CHECK(upgraded.view().starts_with("GENESIS_SETTINGS 9\n"));
+    CHECK(upgraded.view().find("populationDensity 0.75\n") != std::string_view::npos);
     CHECK(upgraded.view().find("seasonalOffset 0\n") != std::string_view::npos);
     Settings restored;
     REQUIRE_FALSE(readSettings(upgraded, restored));
@@ -209,10 +228,16 @@ TEST_CASE("Повреждённые или недопустимые настро
     invalidValue("GENESIS_SETTINGS ", "5");
     invalidValue("GENESIS_SETTINGS ", "6");
     invalidValue("GENESIS_SETTINGS ", "7");
+    invalidValue("GENESIS_SETTINGS ", "8");
     invalidValue("seed ", "-1");
     invalidValue("seed ", "18446744073709551616");
     invalidValue("width ", "32px");
     invalidValue("height ", "257");
+    invalidValue("populationDensity ", "-0.01");
+    invalidValue("populationDensity ", "4.01");
+    invalidValue("populationDensity ", "nan");
+    invalidValue("populationDensity ", "inf");
+    invalidValue("populationDensity ", "0.75%");
     invalidValue("erosionBias ", "nan");
     invalidValue("temperatureScale ", "511");
     invalidValue("humidityScale ", "4097");
@@ -260,6 +285,9 @@ TEST_CASE("Запись сообщает об ошибке в настройка
     CHECK(writeSettings(output, settings));
     settings = {};
     settings.generation.spec.terrain.seasonalOffset = std::numeric_limits<float>::infinity();
+    CHECK(writeSettings(output, settings));
+    settings = {};
+    settings.generation.spec.populationDensity = std::numeric_limits<float>::quiet_NaN();
     CHECK(writeSettings(output, settings));
     CHECK(output.str().empty());
     output.setstate(std::ios::badbit);

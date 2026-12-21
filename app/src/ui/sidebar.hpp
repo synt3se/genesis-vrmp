@@ -25,7 +25,7 @@ bool beginSidebar();
 float sidebarWidthInPixels();
 void endSidebar();
 
-GenerationActions generationSection(GenerationRequest& request);
+GenerationActions generationSection(GenerationRequest& request, std::optional<float>& pendingDensity);
 void viewSection(MapDisplay& display, const TerrainSplines* splines);
 void snapshotInfo(const VisualMap& map);
 void showMapError(const std::string& message);

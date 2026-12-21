@@ -55,6 +55,8 @@ struct World {
     Hydrology hydro;
     std::vector<Settlement> settlements;
     std::vector<Road> roads;
+    float populationDensity = kDefaultPopulationDensity;
+    std::vector<SettlementSite> settlementSites;
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
     [[nodiscard]] bool isSea(int32_t cell) const { return water.at(cell) == WaterKind::Sea; }

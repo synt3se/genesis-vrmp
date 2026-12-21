@@ -1,5 +1,7 @@
 #include "ui/sidebar.hpp"
 
+#include <algorithm>
+
 #include "imgui.h"
 
 #include "genesis/generation.hpp"
@@ -17,10 +19,13 @@ bool slider(const char* label, float& value, limits::Range<float> range, const c
     return ImGui::SliderFloat(label, &value, range.min, range.max, format, kClamp);
 }
 
-bool temperatureControls(TerrainSettings& terrain) {
+bool climateAndPopulationControls(WorldSpec& spec, std::optional<float>& pendingDensity) {
+    auto& terrain = spec.terrain;
     constexpr auto baseLabel = "Базовая температура";
     constexpr auto seasonLabel = "Сезонная поправка";
-    const float labelWidth = ImGui::CalcTextSize(baseLabel).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    constexpr auto densityLabel = "Плотность населения";
+    const float labelWidth = std::max(ImGui::CalcTextSize(baseLabel).x, ImGui::CalcTextSize(densityLabel).x)
+                             + ImGui::GetStyle().ItemInnerSpacing.x;
     const bool narrow = ImGui::GetContentRegionAvail().x < labelWidth + 6.f * ImGui::GetFontSize();
     ImGui::PushItemWidth(narrow ? -1.f : -labelWidth);
     if (narrow) { ImGui::TextUnformatted(baseLabel); }
@@ -34,6 +39,21 @@ bool temperatureControls(TerrainSettings& terrain) {
     ImGui::SetItemTooltip("Прибавляется к температуре каждой клетки после генерации.\n"
                           "Меняет снег, лёд и вид леса. Границы пустынь и болот сохраняются.\n"
                           "Ctrl + щелчок — ввести точное значение.");
+    if (narrow) { ImGui::TextUnformatted(densityLabel); }
+    // Пока движется ползунок, показываем выбранное значение. Дороги строим один раз при отпускании.
+    float density = pendingDensity.value_or(spec.populationDensity);
+    if (slider(narrow ? "##populationDensity" : densityLabel, density, limits::populationDensity, "%.2f дер./район")) {
+        pendingDensity = density;
+    }
+    if (pendingDensity && !ImGui::IsItemActive()) {
+        changed |= spec.populationDensity != *pendingDensity;
+        spec.populationDensity = *pendingDensity;
+        pendingDensity.reset();
+    }
+    ImGui::SetItemTooltip("Среднее число деревень на район 128 × 128 клеток (около 4,2 км²).\n"
+                          "При 0 деревень и дорог нет. При 1,5 в районе может быть одна или две деревни.\n"
+                          "Если не хватает ровной земли, полей или леса, деревень будет меньше.\n"
+                          "Отпустите ползунок, чтобы обновить карту.");
     ImGui::PopItemWidth();
     return changed;
 }
@@ -60,8 +80,9 @@ bool terrainControls(TerrainSettings& t) {
 
 } // namespace
 
-GenerationActions generationSection(GenerationRequest& request) {
+GenerationActions generationSection(GenerationRequest& request, std::optional<float>& pendingDensity) {
     if (!ImGui::CollapsingHeader("Генерация", ImGuiTreeNodeFlags_DefaultOpen)) {
+        pendingDensity.reset();
         return {};
     }
     GenerationActions actions;
@@ -78,7 +99,7 @@ GenerationActions generationSection(GenerationRequest& request) {
     const GridSize size{spec.width, spec.height};
     ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
                        kCellSizeMeters, kCellSizeMeters);
-    actions.changed |= temperatureControls(spec.terrain);
+    actions.changed |= climateAndPopulationControls(spec, pendingDensity);
     if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
         actions.changed |= terrainControls(spec.terrain);
         actions.openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));

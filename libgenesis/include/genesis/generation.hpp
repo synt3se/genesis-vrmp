@@ -54,6 +54,10 @@ enum class GenerationStage {
 std::vector<GenerationStage> updateClimate(World& world, const TerrainSettings& before, const TerrainSettings& after,
                                            std::optional<int32_t> roadPadding);
 
+// Изменение климата или плотности при неизменных высотах и границах участка.
+std::vector<GenerationStage> updateWorldLayers(World& world, const TerrainSettings& before,
+                                               const WorldSpec& after, int32_t roadPadding);
+
 // Один генератор хранит один мир. Заимствованные данные действительны до его обновления.
 class WorldGenerator {
 public:

@@ -1,8 +1,7 @@
 #include "genesis/settlements.hpp"
 
 #include <algorithm>
-#include <array>
-#include <limits>
+#include <tuple>
 #include <utility>
 
 #include "genesis/cell_workers.hpp"
@@ -95,23 +94,17 @@ uint64_t siteHash(uint64_t seed, uint32_t x, uint32_t y) {
 }
 
 struct Site {
-    std::pair<int, uint64_t> cost{std::numeric_limits<int>::max(), 0};
-    Settlement village;
+    int cost;
+    uint64_t rank;
+    int center;
+    int field;
+    int timber;
 };
 
-void consider(const World& world, const std::vector<Access>& access, int x, int y, Site& best) {
-    const int center = idx(x, y, world.size.width);
-    if (!access[center].vacant) { return; }
-    const auto rank = siteHash(world.seed, world.origin.x + x, world.origin.y + y);
-    auto fringe = rank;
-    constexpr int width = 2 * kRadius + 1;
-    std::array<int32_t, width * width> cells;
-    int count = 0, field = center, timber = center, water = kWaterReach + 1;
-    float low = world.terrain.elevation[center], high = low;
+// Один и тот же контур при оценке и при переносе выбранной площадки на карту.
+bool footprint(int center, int width, uint64_t fringe, auto visit) {
     for (int dy = -kRadius; dy <= kRadius; ++dy) {
         for (int dx = -kRadius; dx <= kRadius; ++dx) {
-            // Участок состоит из круга и части внешнего ряда. Каждая
-            // добавочная клетка соприкасается с кругом общей стороной.
             const int d2 = dx * dx + dy * dy;
             if (d2 > kRadius * kRadius + kRadius) { continue; }
             if (d2 > kRadius * kRadius) {
@@ -119,52 +112,97 @@ void consider(const World& world, const std::vector<Access>& access, int x, int 
                 fringe >>= 1;
                 if (!keep) { continue; }
             }
-            const int i = idx(x + dx, y + dy, world.size.width);
-            if (!access[i].vacant) { return; }
-            low = std::min(low, world.terrain.elevation[i]);
-            high = std::max(high, world.terrain.elevation[i]);
-            if (high - low > .010f) { return; }
-            if (access[i].field < access[field].field) { field = i; }
-            if (access[i].timber < access[timber].timber) { timber = i; }
-            water = std::min<int>(water, access[i].water);
-            cells[count++] = i;
+            if (!visit(center + dy * width + dx)) { return false; }
         }
     }
+    return true;
+}
+
+void consider(const World& world, const std::vector<Access>& access, int x, int y, std::vector<Site>& sites) {
+    const int center = idx(x, y, world.size.width);
+    if (!access[center].vacant) { return; }
+    const auto rank = siteHash(world.seed, world.origin.x + x, world.origin.y + y);
+    int field = center, timber = center, water = kWaterReach + 1;
+    float low = world.terrain.elevation[center], high = low;
+    const bool fits = footprint(center, world.size.width, rank, [&](int i) {
+        if (!access[i].vacant) { return false; }
+        low = std::min(low, world.terrain.elevation[i]);
+        high = std::max(high, world.terrain.elevation[i]);
+        if (high - low > .010f) { return false; }
+        if (access[i].field < access[field].field) { field = i; }
+        if (access[i].timber < access[timber].timber) { timber = i; }
+        water = std::min<int>(water, access[i].water);
+        return true;
+    });
+    if (!fits) { return; }
     const int fieldSteps = access[field].field, timberSteps = access[timber].timber;
     if (fieldSteps > kFieldReach || timberSteps > kTimberReach) { return; }
     const int cost = 3 * fieldSteps + timberSteps + 2 * water + static_cast<int>(2000.f * (high - low));
-    if (std::pair{cost, rank} >= best.cost) { return; }
-    best.cost = {cost, rank};
-    best.village.center = center;
-    best.village.cells.assign(cells.begin(), cells.begin() + count);
-    best.village.field = source(world.size, access, field, &Access::field);
-    best.village.timber = source(world.size, access, timber, &Access::timber);
-    best.village.fieldSteps = fieldSteps;
-    best.village.timberSteps = timberSteps;
+    sites.push_back({cost, rank, center, field, timber});
+}
+
+void rankSites(World& world, const std::vector<Access>& access, std::vector<Site>& sites, uint64_t hash) {
+    // При 0,75 незаселёнными остаются те же районы, где раньше hash % 4 == 0.
+    const float fraction = (3 - hash % 4) * .25f + (hash >> 48) / 262144.f;
+    const auto size = world.size;
+    for (int n = 0; n < kMaxVillagesPerDistrict && !sites.empty(); ++n) {
+        const auto best = *std::min_element(sites.begin(), sites.end(), [](const Site& a, const Site& b) {
+            return std::tie(a.cost, a.rank) < std::tie(b.cost, b.rank);
+        });
+        Settlement village;
+        village.center = best.center;
+        footprint(best.center, size.width, best.rank, [&](int i) {
+            village.cells.push_back(i);
+            return true;
+        });
+        village.field = source(size, access, best.field, &Access::field);
+        village.timber = source(size, access, best.timber, &Access::timber);
+        village.fieldSteps = access[best.field].field;
+        village.timberSteps = access[best.timber].timber;
+        world.settlementSites.push_back({std::move(village), n + fraction});
+
+        // Сохраняем лучшие места при росте плотности. В пределах района
+        // оставляем между центрами не менее 24 клеток (384 м).
+        std::erase_if(sites, [&](const Site& site) {
+            const int dx = cellX(site.center, size.width) - cellX(best.center, size.width);
+            const int dy = cellY(site.center, size.width) - cellY(best.center, size.width);
+            return dx * dx + dy * dy < 24 * 24;
+        });
+    }
 }
 
 } // namespace
 
+bool selectSettlements(World& world) {
+    std::vector<Settlement> selected;
+    for (const auto& site : world.settlementSites) {
+        if (world.populationDensity > site.threshold) { selected.push_back(site.village); }
+    }
+    if (selected == world.settlements) { return false; }
+    world.settlements = std::move(selected);
+    return true;
+}
+
 void placeSettlements(World& world) {
-    world.settlements.clear();
+    world.settlementSites.clear();
     const auto access = measureAccess(world);
+    std::vector<Site> sites;
     // Левый верхний угол первого мирового района в координатах окна.
     const auto start = [](int origin) { return -((origin % kDistrictSide + kDistrictSide) % kDistrictSide); };
     for (int top = start(world.origin.y); top < world.size.height; top += kDistrictSide) {
         for (int left = start(world.origin.x); left < world.size.width; left += kDistrictSide) {
-            // Примерно четверть районов остаётся незаселённой даже на плодородной равнине.
-            if (siteHash(world.seed, world.origin.x + left, world.origin.y + top) % 4 == 0) { continue; }
             const int right = std::min(left + kDistrictSide, world.size.width) - kMargin;
             const int bottom = std::min(top + kDistrictSide, world.size.height) - kMargin;
-            Site best;
+            sites.clear();
             for (int y = std::max(top, 0) + kMargin; y < bottom; ++y) {
                 for (int x = std::max(left, 0) + kMargin; x < right; ++x) {
-                    consider(world, access, x, y, best);
+                    consider(world, access, x, y, sites);
                 }
             }
-            if (best.village.center >= 0) { world.settlements.push_back(std::move(best.village)); }
+            rankSites(world, access, sites, siteHash(world.seed, world.origin.x + left, world.origin.y + top));
         }
     }
+    selectSettlements(world);
 }
 
 } // namespace genesis

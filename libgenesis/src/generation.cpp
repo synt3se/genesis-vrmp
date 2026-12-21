@@ -79,6 +79,7 @@ std::optional<InputError> validateWorldSpec(const WorldSpec& spec) {
     const auto& terrain = spec.terrain;
     check("width", spec.width, limits::side);
     check("height", spec.height, limits::side);
+    check("populationDensity", spec.populationDensity, limits::populationDensity);
     check("terrain.continentalnessScale", terrain.continentalnessScale, limits::continentalnessScale);
     check("terrain.erosionScale", terrain.erosionScale, limits::erosionScale);
     check("terrain.peaksValleysScale", terrain.peaksValleysScale, limits::peaksValleysScale);
@@ -139,6 +140,23 @@ std::vector<GenerationStage> updateClimate(World& world, const TerrainSettings& 
     return changes;
 }
 
+std::vector<GenerationStage> updateWorldLayers(World& world, const TerrainSettings& before,
+                                               const WorldSpec& after, int32_t roadPadding) {
+    using S = GenerationStage;
+    const bool densityChanged = world.populationDensity != after.populationDensity;
+    world.populationDensity = after.populationDensity;
+    auto changes = updateClimate(world, before, after.terrain, roadPadding);
+    // При одновременной правке климата площадки уже могли обновиться.
+    if (densityChanged && std::ranges::find(changes, S::Settlements) == changes.end()) {
+        changes.push_back(S::Settlements);
+        if (selectSettlements(world)) {
+            buildRoads(world, world.water.seaSpan() > 0, roadPadding);
+            changes.push_back(S::Roads);
+        }
+    }
+    return changes;
+}
+
 std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, bool restart) {
     const auto& spec = request.spec;
     if (auto error = validateRequest(request)) { return error; }
@@ -151,7 +169,7 @@ std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, 
                            request.origin != result_.request.origin ||
                            spec.width != previous.width || spec.height != previous.height;
     changes_.clear();
-    if (!newRegion && before == after) { return {}; }
+    if (!newRegion && before == after && previous.populationDensity == spec.populationDensity) { return {}; }
 
     using S = GenerationStage;
     if (newRegion || !before.sameReliefNoise(after) || before.splines != after.splines) {
@@ -166,11 +184,12 @@ std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, 
         world.water = WaterBodies(world.size, world.terrain.elevation, after.splines);
         refreshLandCover(world, !newRegion);
         buildHydrology(world);
+        world.populationDensity = spec.populationDensity;
         placeSettlements(world);
         buildRoads(world, false);
         changes_ = {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads};
     } else {
-        changes_ = updateClimate(world, before, after, 0);
+        changes_ = updateWorldLayers(world, before, spec, 0);
     }
     result_.request = request;
     return {};

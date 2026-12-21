@@ -25,6 +25,7 @@ void checkFresh(const WorldGenerator& generator) {
     REQUIRE(world.size.height == expected.size.height);
     CHECK(world.seed == expected.seed);
     CHECK(world.origin == expected.origin);
+    CHECK(world.populationDensity == expected.populationDensity);
     CHECK(world.terrain.baseTemperature == request.spec.terrain.baseTemperature);
     CHECK(world.terrain.baseTemperature == expected.terrain.baseTemperature);
     CHECK(world.terrain.seasonalOffset == request.spec.terrain.seasonalOffset);
@@ -93,6 +94,57 @@ TEST_CASE("Смена параметра шума обновляет релье�
     REQUIRE_FALSE(generator.generateTerrain(request));
     CHECK(generator.changes().empty());
     CHECK(generator.world().terrain.elevation.data() == heights);
+}
+
+TEST_CASE("Плотность использует готовые места и обновляет дороги только при смене поселений") {
+    GenerationRequest request{.seed = 42};
+    WorldGenerator generator;
+    REQUIRE_FALSE(generator.update(request));
+    const auto& world = generator.world();
+    const auto* sites = world.settlementSites.data();
+    const auto terrain = world.terrain.elevation;
+    const auto flow = world.hydro.flow;
+    const auto first = world.settlements;
+    const auto roads = world.roads;
+    REQUIRE(first.size() == 1);
+    auto& density = request.spec.populationDensity;
+    density = 1.f;
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Settlements});
+    CHECK(world.settlements == first);
+    CHECK(world.roads == roads);
+    for (float value : {4.f, 0.f, 1.5f, kDefaultPopulationDensity}) {
+        density = value;
+        REQUIRE_FALSE(generator.update(request));
+        checkChanges(generator, {S::Settlements, S::Roads});
+        CHECK(world.settlementSites.data() == sites);
+        CHECK(world.terrain.elevation == terrain);
+        CHECK(world.hydro.flow == flow);
+        if (value == 0.f) {
+            CHECK(world.settlements.empty());
+            CHECK(world.roads.empty());
+        }
+        checkFresh(generator);
+        REQUIRE_FALSE(generator.update(request));
+        CHECK(generator.changes().empty());
+    }
+    CHECK(world.settlements == first);
+    CHECK(world.roads == roads);
+    density = 4.f;
+    request.spec.terrain.seasonalOffset = -34.f;
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Surface, S::Settlements, S::Roads});
+    checkFresh(generator);
+    request.spec.terrain.baseTemperature = 40.f;
+    density = 2.5f;
+    REQUIRE_FALSE(generator.update(request));
+    checkFresh(generator);
+    density = 4.1f;
+    const auto error = generator.update(request);
+    REQUIRE(error);
+    CHECK(error->field == "populationDensity");
+    CHECK(generator.request().spec.populationDensity == 2.5f);
+    checkFresh(generator);
 }
 
 TEST_CASE("Базовая температура меняет климат без смены шумов, рельефа и водоёмов") {

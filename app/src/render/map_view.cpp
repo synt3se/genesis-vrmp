@@ -145,7 +145,8 @@ bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const 
 void MapView::updateCache() {
     if (!pending2D_) { return; }
     const auto& request = *pending2D_;
-    if (cache_->configure(request.seed, request.spec.terrain, painted_.w ? &window_ : nullptr, kMapPadding)) {
+    if (cache_->configure(request.seed, request.spec.terrain, painted_.w ? &window_ : nullptr, kMapPadding,
+                          request.spec.populationDensity)) {
         painted_ = {};
         if (request.seed != window_.seed) {
             window_ = {};

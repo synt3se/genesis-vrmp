@@ -102,6 +102,31 @@ TEST_CASE("В стартовом районе 128 на 128 возможны и �
     CHECK(inhabited);
 }
 
+TEST_CASE("Рост плотности сохраняет старые деревни и доступ к ресурсам") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 42};
+    auto& density = request.spec.populationDensity;
+    const auto& world = generator.world();
+    for (int n = 0; n <= kMaxVillagesPerDistrict; ++n) {
+        const auto previous = world.settlements;
+        density = static_cast<float>(n);
+        REQUIRE_FALSE(generator.update(request));
+        REQUIRE(world.settlements.size() == static_cast<std::size_t>(n));
+        CHECK(std::equal(previous.begin(), previous.end(), world.settlements.begin()));
+        std::set<int> occupied;
+        for (const auto& village : world.settlements) {
+            checkAccess(world, village);
+            for (int cell : village.cells) {
+                CHECK(occupied.insert(cell).second);
+                CHECK(world.biomeAt(cell) == Biome::Meadow);
+                CHECK(world.potentialResourceAt(cell) == Resource::None);
+                CHECK_FALSE(world.hydro.isRiver(cell));
+            }
+        }
+    }
+    CHECK(std::ranges::count(world.roads, Resource::None, &Road::destination) == 3);
+}
+
 TEST_CASE("Без сухого пути к обоим ресурсам или без ровной площадки деревня не возникает") {
     World world;
     world.size = {64, 64};
