@@ -5,7 +5,9 @@
 #include <limits>
 #include <numbers>
 
-#include "genesis/grid.hpp"
+#include "cartography/rivers.hpp"
+#include "cartography/terrain_assets.hpp"
+#include "genesis/world.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
@@ -13,9 +15,11 @@ namespace {
 
 struct Vertex {
     float x, y, depth, z;
+    float tx, ty;
     Pixel color;
     int32_t cell;
     bool water;
+    bool riverDiagonal = false;
 };
 
 float edge(const Vertex& a, const Vertex& b, float x, float y) {
@@ -23,7 +27,8 @@ float edge(const Vertex& a, const Vertex& b, float x, float y) {
 }
 
 void triangle(TerrainFrame& frame, std::vector<float>& depth, const Vertex& a,
-              const Vertex& b, const Vertex& c, bool wireframe) {
+              const Vertex& b, const Vertex& c, bool wireframe,
+              const VisualMap& map, const PixelImage* ground, const PixelImage* overlay) {
     const float area = edge(a, b, c.x, c.y);
     if (std::abs(area) < 0.0001f) { return; }
     const int width = frame.image.width;
@@ -53,8 +58,28 @@ void triangle(TerrainFrame& frame, std::vector<float>& depth, const Vertex& a,
             frame.cells[i] = nearest.cell;
             auto& pixel = frame.image.pixels[i];
             const float shade = wireframe && (u < wa || v < wb || w < wc) ? .55f : 1.f;
+            Pixel ink{}, detail{};
+            if (ground || overlay) {
+                int tx = std::clamp(int(u * a.tx + v * b.tx + w * c.tx), 0, map.width * kGroundScale - 1);
+                int ty = std::clamp(int(u * a.ty + v * b.ty + w * c.ty), 0, map.height * kGroundScale - 1);
+                if (overlay) {
+                    if (!nearest.water) { detail = overlay->pixels[idx(tx, ty, overlay->width)]; }
+                    // При перекрытии хребтом сбрасываем и маску более далёкой поверхности.
+                    frame.overlayPixels[i] = detail[3] != 0;
+                }
+                // Берег на сетке треугольников срезает углы квадратных клеток.
+                // Не переносим воду на сушу и наоборот.
+                if (ground && map.isWater(idx(tx / kGroundScale, ty / kGroundScale, map.width)) != nearest.water) {
+                    const int left = cellX(nearest.cell, map.width) * kGroundScale;
+                    const int top = cellY(nearest.cell, map.width) * kGroundScale;
+                    tx = std::clamp(tx, left, left + kGroundScale - 1);
+                    ty = std::clamp(ty, top, top + kGroundScale - 1);
+                }
+                if (ground) { ink = ground->pixels[idx(tx, ty, ground->width)]; }
+            }
             for (int k = 0; k < 3; ++k) {
-                const float value = u * a.color[k] + v * b.color[k] + w * c.color[k];
+                float value = ground ? ink[k] : u * a.color[k] + v * b.color[k] + w * c.color[k];
+                if (detail[3]) { value += (detail[k] - value) * (detail[3] / 255.f); }
                 pixel[k] = static_cast<uint8_t>(value * shade + .5f);
             }
             pixel[3] = 255;
@@ -82,14 +107,18 @@ int32_t TerrainFrame::pick(int x, int y) const {
 }
 
 TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, const MapDisplay& display,
-                             const OrbitCamera& camera, int width, int height) {
+                             const OrbitCamera& camera, int width, int height, const PixelImage* ground) {
     if (!map.hasElevation() || width <= 0 || height <= 0 ||
         colors.width != map.width || colors.height != map.height ||
         colors.pixels.size() != map.elevation.size()) {
         return {};
     }
+    if (display.layer != MapLayer::Terrain || !ground || !ground->valid() ||
+        ground->width != int64_t{map.width} * kGroundScale || ground->height != int64_t{map.height} * kGroundScale) {
+        ground = nullptr;
+    }
     const auto count = static_cast<std::size_t>(width) * height;
-    TerrainFrame frame{{width, height, std::vector<Pixel>(count)}, std::vector<int32_t>(count, -1)};
+    TerrainFrame frame{{width, height, std::vector<Pixel>(count)}, std::vector<int32_t>(count, -1), {}, {}};
     std::vector<float> depth(count, -std::numeric_limits<float>::infinity());
 
     const float cy = std::cos(camera.yaw), sy = std::sin(camera.yaw);
@@ -102,6 +131,28 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
     const float centerX = width * .5f + camera.offsetX;
     const float centerY = height * .5f + camera.offsetY;
     const bool showWater = display.layer == MapLayer::Terrain || display.layer == MapLayer::Water;
+
+    // Прозрачная маска использует те же координаты, что и текстура грунта,
+    // в том числе при просмотре снимка без атласа и в режиме «Водоёмы».
+    PixelImage overlay;
+    std::vector<SettlementLabel> labels;
+    const auto* world = map.generatedWorld();
+    const bool settlements = world && display.showSettlements() && (!world->settlements.empty() || !world->roads.empty());
+    if (((showWater && !map.rivers.empty()) || settlements) &&
+        map.elevation.size() <= std::numeric_limits<int32_t>::max() / (kGroundScale * kGroundScale)) {
+        overlay.width = map.width * kGroundScale;
+        overlay.height = map.height * kGroundScale;
+        overlay.pixels.resize(overlay.width * overlay.height);
+        auto view = display;
+        view.threeD = true;
+        // Сохраняем хотя бы один экранный пиксель на пологом участке,
+        // но не расширяем русло на всю клетку при почти горизонтальном взгляде.
+        const float radius = std::min(.35f * kGroundScale, .5f * kGroundScale / (scale * sp));
+        const MapRegion region{0, 0, map.width, map.height};
+        paintRivers(overlay, map, view, region, radius);
+        if (settlements) { labels = paintSettlements(overlay, map, view, region, radius); }
+        frame.overlayPixels.resize(count);
+    }
 
     // Duplicate the outermost samples at the boundary to cover the full cell footprint.
     const int stride = map.width + 2;
@@ -118,7 +169,21 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
             const float forward = sy * x + cy * y;
             vertices.push_back({centerX + scale * (cy * x - sy * y),
                                 centerY + scale * (sp * forward - cp * z),
-                                cp * forward + sp * z, z, colors.pixels[cell], cell, wet});
+                                cp * forward + sp * z, z,
+                                (x + map.width * .5f) * kGroundScale, (y + map.height * .5f) * kGroundScale,
+                                colors.pixels[cell], cell, wet});
+        }
+    }
+
+    // У русла между северо-западной и юго-восточной вершинами отрезок
+    // должен лежать на ребре сетки. Иначе в середине он поднимется до
+    // высоты двух соседних берегов. Устье разрезаем тем же способом.
+    if (showWater && map.generatedWorld()) {
+        for (const auto& river : map.rivers) {
+            const auto [nw, se] = std::minmax(river.from, river.to);
+            if (nw < 0 || se >= map.width * map.height || se - nw != map.width + 1) { continue; }
+            const int corner = idx(cellX(nw, map.width) + 1, cellY(nw, map.width) + 1, stride);
+            vertices[corner].riverDiagonal = true;
         }
     }
 
@@ -129,11 +194,13 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
         Vertex result = a;
         result.x = (a.x + b.x) * .5f;
         result.y = (a.y + b.y) * .5f - scale * cp * dz;
+        result.tx = (a.tx + b.tx) * .5f;
+        result.ty = (a.ty + b.ty) * .5f;
         result.depth = (a.depth + b.depth) * .5f + sp * dz;
         return result;
     };
     const auto fill = [&](const Vertex& a, const Vertex& b, const Vertex& c) {
-        triangle(frame, depth, a, b, c, display.wireframe);
+        triangle(frame, depth, a, b, c, display.wireframe, map, ground, overlay.pixels.empty() ? nullptr : &overlay);
     };
     const auto split = [&](const Vertex& lone, const Vertex& b, const Vertex& c) {
         fill(lone, shore(lone, b), shore(lone, c));
@@ -151,7 +218,7 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
         for (int x = 0; x <= map.width; ++x) {
             const auto* v = &vertices[idx(x, y, stride)];
             // Diagonally touching lakes are separate in the model.
-            if (v[1].water && v[stride].water && !v[0].water && !v[stride + 1].water) {
+            if (v[0].riverDiagonal || (v[1].water && v[stride].water && !v[0].water && !v[stride + 1].water)) {
                 face(v[0], v[1], v[stride + 1]);
                 face(v[0], v[stride + 1], v[stride]);
             } else {
@@ -159,6 +226,25 @@ TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, con
                 face(v[1], v[stride + 1], v[stride]);
             }
         }
+    }
+    // Проверяем видимость опорной вершины после отрисовки всех склонов.
+    for (auto label : labels) {
+        const auto center = idx(int(label.x) + 1, int(label.y) + 1, stride);
+        const auto& anchor = vertices[center];
+        if (frame.pick(int(std::floor(anchor.x)), int(std::floor(anchor.y))) != anchor.cell) { continue; }
+        label.x = anchor.x;
+        label.y = anchor.y;
+        if (label.bridge) {
+            // Направление и длина настила зависят от проекции двух берегов.
+            const int step = label.angle == 90.f ? stride : 1;
+            const auto& a = vertices[center - step];
+            const auto& b = vertices[center + step];
+            label.angle = std::atan2(b.y - a.y, b.x - a.x) * 180.f / std::numbers::pi_v<float>;
+            label.width *= .5f * std::hypot(b.x - a.x, b.y - a.y);
+        } else {
+            label.width *= scale * std::sqrt(sp);
+        }
+        frame.settlementLabels.push_back(label);
     }
     return frame;
 }

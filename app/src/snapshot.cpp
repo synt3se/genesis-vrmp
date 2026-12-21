@@ -71,12 +71,11 @@ bool readSnapshot(std::istream& in, Snapshot& target) {
         map.water[i] = surface == 0 ? WaterKind::Sea : surface == 1 ? WaterKind::Lake : WaterKind::Dry;
     }
     if (!section(in, "rivers", cells, count)) { return false; }
-    // Проверяем оставшуюся секцию старого формата, не загружая её в модель.
-    for (int i = 0; i < count; ++i) {
-        int32_t from, to;
-        float width;
-        if (!readCell(in, cells, from) || !readCell(in, cells, to) ||
-            !adjacent(from, to, map.width) || !(in >> width) || !std::isfinite(width) || width <= 0.0f) {
+    map.rivers.resize(count);
+    for (auto& river : map.rivers) {
+        if (!readCell(in, cells, river.from) || !readCell(in, cells, river.to) ||
+            !adjacent(river.from, river.to, map.width) || !(in >> river.width) ||
+            !std::isfinite(river.width) || river.width <= 0.0f) {
             return false;
         }
     }

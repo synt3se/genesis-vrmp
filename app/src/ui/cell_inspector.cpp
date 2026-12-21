@@ -1,5 +1,7 @@
 #include "ui/sidebar.hpp"
 
+#include <algorithm>
+
 #include "imgui.h"
 
 #include "genesis/grid.hpp"
@@ -8,6 +10,69 @@
 
 namespace genesis {
 namespace {
+
+const char* resourceName(Resource resource) {
+    switch (resource) {
+    case Resource::Timber: return "Древесина";
+    case Resource::Grain: return "Зерно";
+    case Resource::Stone: return "Камень";
+    case Resource::Iron: return "Железная руда";
+    case Resource::None: return "—";
+    }
+    return "—";
+}
+
+void riverDetails(const VisualMap& map, int32_t cell, GridOrigin origin) {
+    int32_t next;
+    if (const auto* world = map.generatedWorld()) {
+        const auto& hydro = world->hydro;
+        if (!hydro.isRiver(cell)) { return; }
+        ImGui::Text("Сток реки %.2f", hydro.flow[cell]);
+        if (hydro.isInlandSink(cell)) {
+            ImGui::TextUnformatted("Река уходит в грунт");
+            return;
+        }
+        next = hydro.downstream[cell];
+        if (next >= 0) {
+            // У устья сравниваем с поверхностью воды, а не с высотой дна.
+            const float downstream = map.isWater(next) ? *map.level : map.elevation[next];
+            const double drop = double(map.elevation[cell]) - downstream;
+            ImGui::Text(drop < 1e-8 ? "Падение %.3g" : "Падение %.8f", drop);
+        }
+    } else {
+        const auto segment = std::ranges::find(map.rivers, cell, &RiverSegment::from);
+        if (segment == map.rivers.end()) { return; }
+        ImGui::Text("Ширина реки %.2f", segment->width);
+        next = segment->to;
+    }
+    if (next < 0) {
+        ImGui::TextUnformatted("Река уходит за край карты");
+    } else {
+        ImGui::TextWrapped("Течение к клетке (%d, %d)", origin.x + cellX(next, map.width),
+                           origin.y + cellY(next, map.width));
+    }
+}
+
+void settlementDetails(const World& world, int32_t cell) {
+    for (const auto& site : world.settlements) {
+        if (std::ranges::find(site.cells, cell) == site.cells.end()) { continue; }
+        const auto x = world.origin.x + cellX(site.center, world.size.width);
+        const auto y = world.origin.y + cellY(site.center, world.size.width);
+        constexpr float cellHectares = kCellSizeMeters * kCellSizeMeters / 10000.f;
+        ImGui::Text("Деревня (%d, %d) · %.2f га", x, y, site.cells.size() * cellHectares);
+        ImGui::Text("До поля %d м · до леса %d м", site.fieldSteps * kCellSizeMeters,
+                    site.timberSteps * kCellSizeMeters);
+        break;
+    }
+    for (const auto& road : world.roads) {
+        if (std::ranges::find(road.cells, cell) == road.cells.end()) { continue; }
+        const auto* crossing = world.hydro.isRiver(cell) ? "Мост" : "Дорога";
+        const auto* route = road.destination == Resource::Iron ? "к железной руде"
+                          : road.destination == Resource::Stone ? "к камню" : "между поселениями";
+        ImGui::Text("%s %s", crossing, route);
+        break;
+    }
+}
 
 void cellDetails(const VisualMap& map, int32_t cell) {
     const World* world = map.generatedWorld();
@@ -20,12 +85,21 @@ void cellDetails(const VisualMap& map, int32_t cell) {
                     static_cast<long long>(cellCenterMeters(y)));
         ImGui::TextUnformatted("Биом");
         ImGui::SameLine();
-        biomeLabel(world->biomeAt(cell), world->hasSnow(cell));
+        biomeLabel(world->biomeAt(cell));
+        surfaceLabels(world->hasSnow(cell), world->hasIce(cell));
+        ImGui::Text("Ресурс  %s", resourceName(world->resourceAt(cell)));
+        settlementDetails(*world, cell);
         const auto climate = world->climateAt(cell);
-        ImGui::Text("Температура %+.1f °C", climate.temperature);
+        if (world->terrain.seasonalOffset != 0.f) {
+            ImGui::Text("При генерации %+.1f °C", world->generationClimateAt(cell).temperature);
+            ImGui::Text("Температура сейчас %+.1f °C", climate.temperature);
+        } else {
+            ImGui::Text("Температура %+.1f °C", climate.temperature);
+        }
         ImGui::Text("Влажность %.1f %%", climate.humidity * 100.f);
     }
-    ImGui::Text("Высота %.3f", map.elevation[cell]);
+    const bool river = world && world->hydro.isRiver(cell);
+    ImGui::Text("Высота %.*f", river ? 8 : 3, map.elevation[cell]);
     if (map.isWater(cell)) {
         if (world) {
             ImGui::Text("Глубина %.3f", map.waterDepthAt(cell));
@@ -33,6 +107,7 @@ void cellDetails(const VisualMap& map, int32_t cell) {
             ImGui::Text("%s · глубина %.3f", map.isSea(cell) ? "Море" : "Озеро", map.waterDepthAt(cell));
         }
     }
+    riverDetails(map, cell, origin);
     if (!world) { return; }
     const auto& sample = world->terrain.samples[cell];
     ImGui::Text("Континентальность %+.3f", sample.continentalness);
@@ -52,12 +127,7 @@ void inspectorSection(const VisualMap& map, int32_t selectedCell) {
     }
     cellDetails(map, selectedCell);
     const World* world = map.generatedWorld();
-    if (!world) {
-        return;
-    }
-    if (world->biomeAt(selectedCell) == Biome::Mountain) {
-        ImGui::TextWrapped("На высоких вершинах снег держится при низкой температуре и достаточной влажности.");
-    } else if (world->isWater(selectedCell)) {
+    if (world && world->isWater(selectedCell)) {
         if (const auto span = world->water.seaSpan()) {
             ImGui::TextWrapped("В 2D море занимает не менее %d клеток в ширину или высоту.", span);
             return;

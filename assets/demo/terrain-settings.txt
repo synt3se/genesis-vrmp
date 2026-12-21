@@ -1,4 +1,4 @@
-GENESIS_SETTINGS 3
+GENESIS_SETTINGS 8
 seed 42
 width 128
 height 128
@@ -7,6 +7,8 @@ erosionScale 1792
 peaksValleysScale 896
 temperatureScale 2048
 humidityScale 1280
+baseTemperature 14
+seasonalOffset 0
 erosionBias 0
 continentalness -1 -0.74 -0.55 -0.415 0.18 0.4 0.72 1
 erosion -1 -0.3 0.05 0.42 1
@@ -57,6 +59,9 @@ mode2D normal
 climateOpacity 0.55
 threeD 0
 wireframe 0
+resources 1
+flowArrows 0
+settlements 1
 reliefExaggeration 30
 ambient 0.35
 end

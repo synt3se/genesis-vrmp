@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "cartography/pixel_image.hpp"
+#include "cartography/settlements.hpp"
 #include "map_display.hpp"
 
 namespace genesis {
@@ -25,11 +26,14 @@ struct OrbitCamera {
 struct TerrainFrame {
     PixelImage image;
     std::vector<int32_t> cells;
+    // Русла, дороги и поселения остаются над подсветкой ресурсов.
+    std::vector<uint8_t> overlayPixels;
+    std::vector<SettlementLabel> settlementLabels;
 
     [[nodiscard]] int32_t pick(int x, int y) const;
 };
 
 TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, const MapDisplay& display,
-                             const OrbitCamera& camera, int width, int height);
+                             const OrbitCamera& camera, int width, int height, const PixelImage* ground = nullptr);
 
 } // namespace genesis

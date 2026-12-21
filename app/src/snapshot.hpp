@@ -4,11 +4,12 @@
 #include <iosfwd>
 #include <vector>
 
+#include "genesis/hydrology.hpp"
 #include "genesis/water_bodies.hpp"
 
 namespace genesis {
 
-// Из снимка v2 нужны только высоты и водоёмы.
+// Снимок v2 хранит готовые отрезки рек, но не расчётные поля стока.
 struct Snapshot {
     int32_t width = 0;
     int32_t height = 0;
@@ -17,6 +18,7 @@ struct Snapshot {
     std::vector<float> elevation;
     std::vector<WaterKind> water;
     std::vector<float> depths;
+    std::vector<RiverSegment> rivers;
 };
 
 [[nodiscard]] bool readSnapshot(std::istream& in, Snapshot& target);

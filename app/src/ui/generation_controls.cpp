@@ -17,6 +17,27 @@ bool slider(const char* label, float& value, limits::Range<float> range, const c
     return ImGui::SliderFloat(label, &value, range.min, range.max, format, kClamp);
 }
 
+bool temperatureControls(TerrainSettings& terrain) {
+    constexpr auto baseLabel = "Базовая температура";
+    constexpr auto seasonLabel = "Сезонная поправка";
+    const float labelWidth = ImGui::CalcTextSize(baseLabel).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    const bool narrow = ImGui::GetContentRegionAvail().x < labelWidth + 6.f * ImGui::GetFontSize();
+    ImGui::PushItemWidth(narrow ? -1.f : -labelWidth);
+    if (narrow) { ImGui::TextUnformatted(baseLabel); }
+    bool changed = slider(narrow ? "##baseTemperature" : baseLabel, terrain.baseTemperature,
+                          limits::baseTemperature, "%+.1f °C");
+    ImGui::SetItemTooltip("%s", "Температура на уровне воды до поправок на местный климат и высоту.\n"
+                                "Пустыни возникают при местной температуре от +18 °C и влажности ниже 32 %.");
+    if (narrow) { ImGui::TextUnformatted(seasonLabel); }
+    changed |= slider(narrow ? "##seasonalOffset" : seasonLabel, terrain.seasonalOffset,
+                      limits::seasonalOffset, "%+.1f °C");
+    ImGui::SetItemTooltip("Прибавляется к температуре каждой клетки после генерации.\n"
+                          "Меняет снег, лёд и вид леса. Границы пустынь и болот сохраняются.\n"
+                          "Ctrl + щелчок — ввести точное значение.");
+    ImGui::PopItemWidth();
+    return changed;
+}
+
 bool terrainControls(TerrainSettings& t) {
     ImGui::TextUnformatted("Масштабы шума");
     ImGui::PushItemWidth(-ImGui::CalcTextSize("пики и долины   ").x);
@@ -57,6 +78,7 @@ GenerationActions generationSection(GenerationRequest& request) {
     const GridSize size{spec.width, spec.height};
     ImGui::TextWrapped("%d × %d м  ·  клетка %d × %d м", size.widthMeters(), size.heightMeters(),
                        kCellSizeMeters, kCellSizeMeters);
+    actions.changed |= temperatureControls(spec.terrain);
     if (ImGui::TreeNodeEx("Рельеф", ImGuiTreeNodeFlags_DefaultOpen)) {
         actions.changed |= terrainControls(spec.terrain);
         actions.openSplines = ImGui::Button("Сплайны рельефа...", ImVec2(-1, 0));

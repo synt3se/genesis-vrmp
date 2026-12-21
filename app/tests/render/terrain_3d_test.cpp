@@ -110,4 +110,57 @@ TEST_CASE("Между озёрами, касающимися углами, ос�
     CHECK(map.isWater(frame.pick(147, 53)));
 }
 
+TEST_CASE("Диагональная река проходит между высокими берегами по ребру сетки") {
+    World world;
+    world.size = {2, 2};
+    world.terrain.elevation = {.6f, .9f, .9f, .4f};
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    SUBCASE("На юго-восток") { world.hydro.rivers = {{0, 3, 1.f}}; }
+    SUBCASE("На северо-запад") {
+        std::swap(world.terrain.elevation[0], world.terrain.elevation[3]);
+        world.hydro.rivers = {{3, 0, 1.f}};
+    }
+    const VisualMap map{world};
+    const auto colors = paintMap(map, {.layer = MapLayer::Elevation});
+    const OrbitCamera camera{.yaw = 0.f, .pitch = std::numbers::pi_v<float> / 4};
+    const auto render = [&](const VisualMap& view, MapLayer layer) {
+        MapDisplay display{.layer = layer, .threeD = true};
+        display.style.reliefExaggeration = 1.f;
+        return renderTerrain3D(view, colors, display, camera, 201, 201);
+    };
+    // У середины русла высота 0,5, поэтому она проецируется в центр экрана.
+    for (auto layer : {MapLayer::Terrain, MapLayer::Water}) {
+        const auto frame = render(map, layer);
+        const int center = frame.pick(100, 100);
+        CHECK((center == 0 || center == 3));
+        REQUIRE(frame.overlayPixels.size() == frame.cells.size());
+        CHECK(frame.overlayPixels[idx(100, 100, 201)] == 1);
+    }
+    Snapshot snapshot;
+    snapshot.width = snapshot.height = 2;
+    snapshot.elevation = world.terrain.elevation;
+    snapshot.rivers = world.hydro.rivers;
+    const auto heights = render(map, MapLayer::Elevation);
+    const int bank = heights.pick(100, 100);
+    CHECK((bank == 1 || bank == 2));
+    CHECK(render(VisualMap{snapshot}, MapLayer::Terrain).cells == heights.cells);
+}
+
+TEST_CASE("Диагональное устье доходит до середины ребра и не закрашивает воду") {
+    World world;
+    world.size = {2, 2};
+    world.terrain.elevation = {.6f, .9f, .9f, .1f};
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    world.hydro.rivers = {{0, 3, 1.f}};
+    const VisualMap map{world};
+    const MapDisplay display{.layer = MapLayer::Water, .threeD = true};
+    const OrbitCamera camera{.yaw = 0.f, .pitch = std::numbers::pi_v<float> / 2};
+    const auto frame = renderTerrain3D(map, paintMap(map, display), display, camera, 201, 201);
+    REQUIRE(frame.overlayPixels.size() == frame.cells.size());
+    CHECK(frame.pick(85, 85) == 0);
+    CHECK(frame.overlayPixels[idx(85, 85, 201)] == 1);
+    CHECK(frame.pick(115, 115) == 3);
+    CHECK(frame.overlayPixels[idx(115, 115, 201)] == 0);
+}
+
 } // namespace genesis

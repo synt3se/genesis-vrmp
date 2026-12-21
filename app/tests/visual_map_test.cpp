@@ -1,4 +1,5 @@
 #include <sstream>
+#include <string>
 #include <variant>
 
 #include "doctest.h"
@@ -32,6 +33,7 @@ TEST_CASE("Снимок сохраняет высоты и водоёмы, но 
     snapshot.width = world.size.width;
     snapshot.height = world.size.height;
     snapshot.elevation = world.terrain.elevation;
+    snapshot.rivers = world.hydro.rivers;
     snapshot.seaLevel = world.water.level().value_or(0.0f);
     for (int32_t i = 0; i < snapshot.width * snapshot.height; ++i) {
         snapshot.water.push_back(world.water.at(i));
@@ -52,7 +54,7 @@ TEST_CASE("Снимок сохраняет высоты и водоёмы, но 
     }
 }
 
-TEST_CASE("Снимок v2 передаёт глубину озера и распознаёт сушу") {
+TEST_CASE("Снимок v2 передаёт глубину озера и отрезки рек без затопления суши") {
     std::istringstream input{
         "GENESIS_VISUAL_MAP 2 world 3 1 77 0.4 0.1 "
         "cells 3 0.6 1 0.2 0.7 3 0 0.8 9 0 "
@@ -68,7 +70,26 @@ TEST_CASE("Снимок v2 передаёт глубину озера и рас�
     CHECK(map.isWater(0));
     CHECK_FALSE(map.isSea(0));
     CHECK(map.waterDepthAt(0) == doctest::Approx(0.2));
+    REQUIRE(map.rivers.size() == 1);
+    CHECK(map.rivers.data() == snapshot.rivers.data());
+    CHECK(map.rivers[0].from == 1);
+    CHECK(map.rivers[0].to == 0);
+    CHECK(map.rivers[0].width == doctest::Approx(0.9));
+    CHECK_FALSE(map.isWater(1));
     CHECK_FALSE(map.isWater(2));
+}
+
+TEST_CASE("Ошибочные отрезки рек в снимке v2 не заменяют открытую карту") {
+    Snapshot shown;
+    shown.seed = 123;
+    for (const char* segment : {"0 2 1", "1 1 1", "0 -1 1", "3 2 1", "0 1 0", "0 1 -1", "0 1 nan"}) {
+        CAPTURE(segment);
+        std::istringstream input{std::string{"GENESIS_VISUAL_MAP 2 world 3 1 77 0.4 0.1 "
+                                             "cells 3 0.6 1 0.2 0.7 3 0 0.8 9 0 rivers 1 "} + segment + " end"};
+        CHECK_FALSE(readSnapshot(input, shown));
+        CHECK(shown.seed == 123);
+        CHECK(shown.rivers.empty());
+    }
 }
 
 TEST_CASE("Устаревшая доля воды из снимка v2 проверяется при чтении") {
@@ -91,6 +112,8 @@ TEST_CASE("Карта использует высоты и уровень вод
     const auto& world = generator.world();
     const VisualMap map{generator};
     CHECK(map.elevation.data() == world.terrain.elevation.data());
+    CHECK(map.rivers.data() == world.hydro.rivers.data());
+    CHECK(map.rivers.size() == world.hydro.rivers.size());
     CHECK(map.level == world.water.level());
 }
 

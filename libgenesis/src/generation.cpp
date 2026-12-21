@@ -85,6 +85,8 @@ std::optional<InputError> validateWorldSpec(const WorldSpec& spec) {
     check("terrain.erosionBias", terrain.erosionBias, limits::erosionBias);
     check("terrain.temperatureScale", terrain.temperatureScale, limits::temperatureScale);
     check("terrain.humidityScale", terrain.humidityScale, limits::humidityScale);
+    check("terrain.baseTemperature", terrain.baseTemperature, limits::baseTemperature);
+    check("terrain.seasonalOffset", terrain.seasonalOffset, limits::seasonalOffset);
     if (error) { return error; }
     return validateSplines(terrain.splines);
 }
@@ -115,21 +117,39 @@ std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, 
                               request.origin != result_.request.origin ||
                               spec.width != previous.width || spec.height != previous.height ||
                               !spec.terrain.sameNoise(previous.terrain);
-    const bool terrainChanged = noiseChanged || spec.terrain.splines != previous.terrain.splines;
+    const bool heightsChanged = noiseChanged || spec.terrain.splines != previous.terrain.splines;
+    const bool baseChanged = spec.terrain.baseTemperature != previous.terrain.baseTemperature;
+    const bool seasonChanged = spec.terrain.seasonalOffset != previous.terrain.seasonalOffset;
     changes_ = {};
     if (noiseChanged) {
         world.size = {spec.width, spec.height};
         world.seed = request.seed;
         world.origin = request.origin;
         buildTerrain(request, world.terrain);
-    } else if (terrainChanged) {
+    } else if (heightsChanged) {
         // При перетаскивании узлов повторно используем уже рассчитанные поля шума.
+        world.terrain.baseTemperature = spec.terrain.baseTemperature;
+        world.terrain.seasonalOffset = spec.terrain.seasonalOffset;
         applyTerrainSplines(world.terrain, spec.terrain.splines);
     }
-    if (terrainChanged) {
-        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water};
+    if (heightsChanged) {
+        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water, GenerationStage::Hydrology,
+                                           GenerationStage::Settlements, GenerationStage::Roads};
         world.water = WaterBodies(world.size, world.terrain.elevation, spec.terrain.splines);
         changes_ = stages;
+    } else if (baseChanged || seasonChanged) {
+        static constexpr std::array baseStages{GenerationStage::Terrain, GenerationStage::Hydrology,
+                                               GenerationStage::Settlements, GenerationStage::Roads};
+        static constexpr std::array seasonStages{GenerationStage::Terrain};
+        applyTemperatures(world.terrain, spec.terrain.baseTemperature, spec.terrain.seasonalOffset, *world.water.level());
+        if (baseChanged) { changes_ = baseStages; }
+        else { changes_ = seasonStages; }
+    }
+    // Сезонная поправка меняет доступность зерна, но не расположение полей и дорог.
+    if (heightsChanged || baseChanged) {
+        buildHydrology(world);
+        placeSettlements(world);
+        buildRoads(world, false);
     }
     result_.request = request;
     return {};

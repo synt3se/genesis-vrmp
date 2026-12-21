@@ -19,7 +19,7 @@ constexpr std::array<std::string_view, 6> kLayers{
     "terrain", "elevation", "water", "continentalness", "erosion", "peaksValleys"
 };
 constexpr std::array<std::string_view, 3> kModes{"normal", "temperature", "humidity"};
-constexpr std::string_view kVersion = "3";
+constexpr int kVersion = 8;
 
 constexpr const auto& names(MapLayer) { return kLayers; }
 constexpr const auto& names(MapMode) { return kModes; }
@@ -46,7 +46,7 @@ std::optional<InputError> validate(const Settings& settings) {
 }
 
 // Для полей, которых нет в старых версиях, остаются начальные значения Settings.
-void fields(auto& settings, std::string_view version, auto field) {
+void fields(auto& settings, int version, auto field) {
     auto row = [&](std::string_view name, auto& values) {
         std::apply([&](auto&... v) { field(name, v...); }, values);
     };
@@ -59,10 +59,12 @@ void fields(auto& settings, std::string_view version, auto field) {
     field("continentalnessScale", t.continentalnessScale);
     field("erosionScale", t.erosionScale);
     field("peaksValleysScale", t.peaksValleysScale);
-    if (version != "1") {
+    if (version >= 2) {
         field("temperatureScale", t.temperatureScale);
         field("humidityScale", t.humidityScale);
     }
+    if (version >= 6) { field("baseTemperature", t.baseTemperature); }
+    if (version >= 7) { field("seasonalOffset", t.seasonalOffset); }
     field("erosionBias", t.erosionBias);
     row("continentalness", s.continentalness);
     row("erosion", s.erosion);
@@ -73,10 +75,13 @@ void fields(auto& settings, std::string_view version, auto field) {
     }
     auto& d = settings.display;
     field("layer", d.layer);
-    if (version != "1") { field("mode2D", d.mode2D); }
-    if (version != "1" && version != "2") { field("climateOpacity", d.climateOpacity); }
+    if (version >= 2) { field("mode2D", d.mode2D); }
+    if (version >= 3) { field("climateOpacity", d.climateOpacity); }
     field("threeD", d.threeD);
     field("wireframe", d.wireframe);
+    if (version >= 4) { field("resources", d.resources); }
+    if (version >= 5) { field("flowArrows", d.flowArrows); }
+    if (version >= 8) { field("settlements", d.settlements); }
     field("reliefExaggeration", d.style.reliefExaggeration);
     field("ambient", d.style.ambient);
     field("end");
@@ -126,10 +131,10 @@ void appendValue(std::string& text, T value) {
 std::optional<InputError> readSettings(std::istream& in, Settings& target) {
     std::istream data(in.rdbuf());
     data.imbue(std::locale::classic());
-    std::string version;
-    if (!in || !tag(data, "GENESIS_SETTINGS") || !(data >> std::setw(64) >> version) ||
-        (version != "1" && version != "2" && version != kVersion)) {
-        return InputError{"settings", "Ожидается файл настроек GENESIS_SETTINGS версии 1, 2 или 3."};
+    int version = 0;
+    if (!in || !tag(data, "GENESIS_SETTINGS") || !readValue(data, version) || version < 1 || version > kVersion) {
+        return InputError{"settings", "Поддерживаются версии GENESIS_SETTINGS от 1 до " +
+                                     std::to_string(kVersion) + "."};
     }
     Settings candidate;
     std::optional<InputError> error;
@@ -149,9 +154,7 @@ std::optional<InputError> readSettings(std::istream& in, Settings& target) {
 
 std::optional<InputError> writeSettings(std::ostream& out, const Settings& settings) {
     if (auto error = validate(settings)) { return error; }
-    std::string text = "GENESIS_SETTINGS ";
-    text += kVersion;
-    text += '\n';
+    std::string text = "GENESIS_SETTINGS " + std::to_string(kVersion) + '\n';
     fields(settings, kVersion, [&](std::string_view name, const auto&... values) {
         text += name;
         (appendValue(text, values), ...);

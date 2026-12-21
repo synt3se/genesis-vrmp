@@ -13,21 +13,26 @@ namespace genesis {
 // 128 клеток по одной из осей. Такой же запас вокруг окна гарантирует,
 // что граница расчёта не повлияет на тип воды ни в одной видимой клетке.
 inline constexpr int32_t kSeaSpan = 128;
+// Для дорог нужны два соседних района целиком и зона доступа к древесине.
+inline constexpr int32_t kMapPadding = kSeaSpan + 2 * kDistrictSide + 20;
 
 class TerrainCache {
 public:
     static constexpr int32_t tileSide = 64;
-    // До 38 × 38 блоков в окне с запасом при максимальном отдалении.
-    static constexpr std::size_t defaultCapacity = 1536; // 156 МиБ для пяти шумов, высот и явлений.
+    // До 47 × 47 блоков при максимальном отдалении с запасом для прокрутки и дорог.
+    static constexpr std::size_t defaultCapacity = 47 * 47;
 
     explicit TerrainCache(std::size_t capacity = defaultCapacity);
     TerrainCache(const TerrainCache&) = delete;
     TerrainCache& operator=(const TerrainCache&) = delete;
 
-    // Параметры уже проверены генератором основной карты.
-    bool configure(uint64_t seed, const TerrainSettings& settings);
-    // Область задаёт вызывающий код с учётом запаса для освещения и водоёмов.
-    [[nodiscard]] bool assemble(GridOrigin origin, GridSize size, World& world);
+    // Возвращает true, если нужно собрать окно заново. Смена сезона
+    // обновляет покров готового окна без пересчёта рек и дорог.
+    bool configure(uint64_t seed, const TerrainSettings& settings, World* window = nullptr);
+    // Для миниатюры достаточно рельефа, водоёмов и русел.
+    [[nodiscard]] bool assembleLandscape(GridOrigin origin, GridSize size, World& world);
+    // Для дорог учитываем только районы, затрагивающие изображение внутри запаса.
+    [[nodiscard]] bool assemble(GridOrigin origin, GridSize size, World& world, int32_t padding = 0);
 
     [[nodiscard]] std::size_t size() const { return tiles_.size(); }
     [[nodiscard]] std::size_t generatedTiles() const { return generated_; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "genesis/climate.hpp"
 #include "genesis/terrain_splines.hpp"
 
 namespace genesis {
@@ -13,6 +14,8 @@ struct TerrainSettings {
     TerrainSplines splines{};
     float temperatureScale = 2048.f;
     float humidityScale = 1280.f;
+    float baseTemperature = Climate::defaultBaseTemperature; // °C на уровне воды при нулевом шуме.
+    float seasonalOffset = 0.f; // Поправка к местной температуре после генерации, °C.
 
     [[nodiscard]] bool sameNoise(const TerrainSettings& other) const {
         return continentalnessScale == other.continentalnessScale && erosionScale == other.erosionScale &&

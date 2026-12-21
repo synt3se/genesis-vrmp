@@ -1,6 +1,5 @@
 #include "app.hpp"
 
-#include "cartography/map_image.hpp"
 #include "settings.hpp"
 #include "ui/sidebar.hpp"
 
@@ -69,7 +68,7 @@ VisualMap App::map() const {
 
 bool App::refreshMap() {
     const auto* generator = std::get_if<WorldGenerator>(&source_);
-    if (!mapView_.setBackground(mainWindow_.renderer(), paintMap(map(), display_),
+    if (!mapView_.setBackground(mainWindow_.renderer(), map(), display_,
                                 generator ? &generator->request() : nullptr)) {
         error_ = "Не удалось показать карту.";
         return false;
@@ -136,7 +135,8 @@ void App::drawControls() {
     display_ = settings.display;
     const bool displayChanged = previous.activeLayer() != display_.activeLayer() || previous.style != display_.style ||
                                 previous.activeMode() != display_.activeMode() ||
-                                previous.climateOpacity != display_.climateOpacity;
+                                previous.climateOpacity != display_.climateOpacity ||
+                                previous.flowArrows != display_.flowArrows;
     if (actions.changed) {
         const bool splinesChanged = generator->request().spec.terrain.splines != request.spec.terrain.splines;
         if (!regenerate(request, displayChanged)) {
@@ -163,8 +163,8 @@ void App::drawMap() {
     if (sidebarOpen) { drawControls(); }
 
     // Заимствуем данные после всех изменений генератора в этом кадре.
-    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer, display_); }
     const auto base = map();
+    if (sidebarOpen && !display_.threeD) { mapView_.drawMinimap(renderer, display_, base); }
     if (!mapView_.prepareView(renderer, base, display_)) {
         error_ = display_.threeD ? "Не удалось показать 3D." : "Не удалось загрузить участок карты.";
         display_.threeD = false;
@@ -178,7 +178,7 @@ void App::drawMap() {
         if (display_.activeLayer() == MapLayer::Elevation) {
             elevationLegend(current.level);
         } else if (display_.activeLayer() == MapLayer::Water) {
-            waterLegend();
+            waterLegend(current.generatedWorld() != nullptr);
         }
     }
     endSidebar();

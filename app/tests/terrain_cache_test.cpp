@@ -1,10 +1,122 @@
+#include <algorithm>
+
 #include "doctest.h"
 
 #include "cartography/map_image.hpp"
+#include "cartography/rivers.hpp"
+#include "cartography/settlements.hpp"
 #include "terrain_cache.hpp"
 #include "visual_map.hpp"
 
 namespace genesis {
+
+TEST_CASE("Сдвиг окна через границу районов и смена сезона сохраняют поселения, дороги и мосты") {
+    TerrainCache cache;
+    cache.configure(42, {});
+    constexpr int pad = kMapPadding;
+    const auto overlay = [](const World& world) {
+        const MapRegion region{-16 - world.origin.x, -16 - world.origin.y, 160, 160};
+        PixelImage image{640, 640, std::vector<Pixel>(640 * 640)};
+        const auto labels = paintSettlements(image, VisualMap{world}, {}, region);
+        CHECK(std::ranges::any_of(labels, [](const auto& label) { return !label.bridge; }));
+        CHECK(std::ranges::any_of(labels, [](const auto& label) { return label.bridge; }));
+        return image.pixels;
+    };
+    World world;
+    REQUIRE(cache.assemble({-16 - pad, -16 - pad}, {160 + 2 * pad, 160 + 2 * pad}, world, pad));
+    const auto before = overlay(world);
+    const auto* roads = world.roads.data();
+    const auto* sites = world.settlements.data();
+    const auto initial = world.terrain.phenomena;
+    REQUIRE_FALSE(cache.configure(42, {.seasonalOffset = -34.f}, &world));
+    CHECK(world.terrain.phenomena != initial);
+    CHECK(world.roads.data() == roads);
+    CHECK(world.settlements.data() == sites);
+    CHECK(overlay(world) == before);
+
+    REQUIRE(cache.assemble({-53 - pad, -35 - pad}, {197 + 2 * pad, 179 + 2 * pad}, world, pad));
+    CHECK(overlay(world) == before);
+}
+
+TEST_CASE("Миниатюра сохраняет рельеф и реки без пересчёта сети поселений") {
+    TerrainCache cache;
+    cache.configure(42, {});
+    World world;
+    constexpr GridOrigin origin{-kSeaSpan, -kSeaSpan};
+    constexpr GridSize size{128 + 2 * kSeaSpan, 128 + 2 * kSeaSpan};
+    REQUIRE(cache.assemble(origin, size, world));
+    REQUIRE_FALSE(world.settlements.empty());
+    REQUIRE_FALSE(world.roads.empty());
+    const auto heights = world.terrain.elevation;
+    const auto channels = world.hydro.channel;
+    REQUIRE(cache.assembleLandscape(origin, size, world));
+    CHECK(world.terrain.elevation == heights);
+    CHECK(world.hydro.channel == channels);
+    CHECK(world.settlements.empty());
+    CHECK(world.roads.empty());
+}
+
+TEST_CASE("Прокрутка сохраняет сток, притоки и русла на общей части карты") {
+    TerrainCache cache;
+    cache.configure(7, {});
+    World a, b;
+    constexpr int pad = kSeaSpan;
+    constexpr MapRegion cropA{pad, pad, 160, 160};
+    constexpr MapRegion cropB{pad + 37, pad + 19, 160, 160};
+    REQUIRE(cache.assemble({-pad - 16, -pad - 16}, {160 + 2 * pad, 160 + 2 * pad}, a));
+    REQUIRE(cache.assemble({-pad - 53, -pad - 35}, {197 + 2 * pad, 179 + 2 * pad}, b));
+
+    int channels = 0, crossings = 0, resources = 0, sinks = 0;
+    for (int y = 0; y < cropA.height; ++y) {
+        for (int x = 0; x < cropA.width; ++x) {
+            const int i = idx(cropA.x + x, cropA.y + y, a.size.width);
+            const int j = idx(cropB.x + x, cropB.y + y, b.size.width);
+            REQUIRE(a.hydro.flow[i] == b.hydro.flow[j]);
+            REQUIRE(a.hydro.isRiver(i) == b.hydro.isRiver(j));
+            const auto next = a.hydro.downstream[i];
+            const auto other = b.hydro.downstream[j];
+            if (next < 0) {
+                REQUIRE(other == next);
+                if (a.hydro.isRiver(i)) {
+                    REQUIRE(a.hydro.isInlandSink(i));
+                    REQUIRE_FALSE(a.isWater(i));
+                    ++sinks;
+                }
+                continue;
+            }
+            REQUIRE(other >= 0);
+            REQUIRE(cellX(next, a.size.width) - cropA.x == cellX(other, b.size.width) - cropB.x);
+            REQUIRE(cellY(next, a.size.width) - cropA.y == cellY(other, b.size.width) - cropB.y);
+            REQUIRE(a.hydro.flow[next] >= a.hydro.flow[i]);
+            if (!a.hydro.isRiver(i)) { continue; }
+            ++channels;
+            if (a.resourceAt(i) != Resource::None) { ++resources; }
+            const auto boundary = [](int v) { return v / TerrainCache::tileSide; };
+            if (boundary(cellX(i, a.size.width) - 16) != boundary(cellX(next, a.size.width) - 16) ||
+                boundary(cellY(i, a.size.width) - 16) != boundary(cellY(next, a.size.width) - 16)) {
+                ++crossings;
+            }
+        }
+    }
+    REQUIRE(channels > 0);
+    CHECK(sinks > 0);
+    CHECK(crossings > 0);
+    CHECK(resources > 0);
+    for (const auto& segment : a.hydro.rivers) {
+        REQUIRE(segment.to >= 0);
+        REQUIRE((a.isWater(segment.to) || a.hydro.isRiver(segment.to)));
+        const auto level = a.isWater(segment.to) ? *a.water.level() : a.terrain.elevation[segment.to];
+        REQUIRE(a.terrain.elevation[segment.from] > level);
+    }
+    const auto rendered = [](const World& world, MapRegion region) {
+        const MapDisplay display{.layer = MapLayer::Water, .flowArrows = true};
+        PixelImage image{region.width * 8, region.height * 8, {}};
+        image.pixels.resize(image.width * image.height);
+        paintRivers(image, VisualMap{world}, display, region);
+        return image;
+    };
+    CHECK(rendered(a, cropA).pixels == rendered(b, cropB).pixels);
+}
 
 TEST_CASE("Пересечение нуля и отрицательных границ блоков не меняет ни одну клетку рельефа") {
     // Включаем всю начальную область со снежными вершинами и клетки к западу и северу от неё.
@@ -33,7 +145,7 @@ TEST_CASE("Пересечение нуля и отрицательных гра�
     CHECK(world.terrain.phenomena == expected.phenomena);
 }
 
-TEST_CASE("Кэш обновляет снежные шапки при изменении сплайнов и seed") {
+TEST_CASE("Кэш обновляет снежный покров при изменении сплайнов и seed") {
     TerrainCache cache;
     TerrainSettings settings;
     World world;
@@ -65,8 +177,16 @@ TEST_CASE("Кэш обновляет снежные шапки при измен
     auto& heights = settings.splines.heights;
     heights[6] = heights[7] = heights[5];
     refresh(42);
-    for (const auto& cell : world.terrain.phenomena) { REQUIRE_FALSE(cell.has(CellPhenomenon::Snow)); }
+    // На холодных холмах тоже бывает снег.
+    for (int32_t cell = 0; cell < world.size.area(); ++cell) {
+        REQUIRE(world.biomeAt(cell) != Biome::Mountain);
+        if (world.climateAt(cell).temperature > 2.f) { REQUIRE_FALSE(world.hasSnow(cell)); }
+    }
+    // Возвращаем горы и одновременно меняем сезон.
     settings.splines = {};
+    settings.seasonalOffset = -50.f;
+    refresh(42);
+    settings.seasonalOffset = 0.f;
     refresh(42);
     CHECK(cache.generatedTiles() == 4);
     CHECK(world.terrain.phenomena == original);
@@ -154,6 +274,207 @@ TEST_CASE("Кэш сохраняет климат при прокрутке и �
     REQUIRE(cache.assemble(first.origin, first.size, second));
     CHECK(first.terrain.elevation == second.terrain.elevation);
     CHECK(first.terrain.samples != second.terrain.samples);
+}
+
+TEST_CASE("Базовая температура обновляет снег и лёд в отложенных блоках без пересоздания рельефа") {
+    TerrainCache cache;
+    TerrainSettings settings{.temperatureScale = 512.f, .humidityScale = 512.f, .baseTemperature = -5.f};
+    cache.configure(42, settings);
+    World before, after;
+    REQUIRE(cache.assemble({}, {128, 128}, before));
+    const auto generated = cache.generatedTiles();
+
+    bool dryFrost = false, openWater = false, snowyPlain = false;
+    for (int i = 0; i < before.size.area(); ++i) {
+        const auto [temperature, humidity] = before.climateAt(i);
+        const bool frozenWater = before.isWater(i) && temperature <= 0.f;
+        // Лёд на реке появляется после сборки окна и не входит в данные блока.
+        REQUIRE(before.terrain.phenomena[i].has(CellPhenomenon::Ice) == frozenWater);
+        const bool frozenRiver = before.hydro.isRiver(i) && temperature <= -3.f;
+        REQUIRE(before.hasIce(i) == (frozenWater || frozenRiver));
+        if (before.isWater(i)) {
+            REQUIRE_FALSE(before.hasSnow(i));
+            dryFrost |= frozenWater && humidity < .32f;
+            openWater |= !frozenWater;
+        } else if (temperature < -10.f) {
+            REQUIRE(before.hasSnow(i));
+            snowyPlain |= humidity < .32f && before.biomeAt(i) != Biome::Mountain;
+        }
+    }
+    REQUIRE(dryFrost);
+    REQUIRE(openWater);
+    REQUIRE(snowyPlain);
+
+    settings.baseTemperature = 40.f;
+    REQUIRE(cache.configure(42, settings));
+    // Сначала виден только северо-западный блок. Остальные понадобятся при отдалении.
+    REQUIRE(cache.assemble({}, {64, 64}, after));
+    REQUIRE(cache.assemble(before.origin, before.size, after));
+    CHECK(cache.generatedTiles() == generated);
+    CHECK(after.terrain.samples == before.terrain.samples);
+    CHECK(after.terrain.elevation == before.terrain.elevation);
+
+    WorldGenerator fresh;
+    REQUIRE_FALSE(fresh.generate({.spec = {.terrain = settings}, .seed = 42}));
+    CHECK(after.terrain.phenomena == fresh.world().terrain.phenomena);
+    int melted = 0;
+    for (int i = 0; i < after.size.area(); ++i) {
+        REQUIRE(after.climateAt(i) == fresh.world().climateAt(i));
+        if (before.isWater(i)) { REQUIRE_FALSE(after.hasIce(i)); }
+        if (before.hasSnow(i) && !after.hasSnow(i)) {
+            REQUIRE(after.climateAt(i).temperature > before.climateAt(i).temperature);
+            ++melted;
+        }
+    }
+    CHECK(melted > 0);
+    const MapDisplay temperature{.mode2D = MapMode::Temperature, .climateOpacity = 1.f};
+    const auto colors = paintMap(VisualMap{after}, temperature);
+    CHECK(colors.pixels != paintMap(VisualMap{before}, temperature).pixels);
+    CHECK(colors.pixels == paintMap(VisualMap{fresh}, temperature).pixels);
+
+    // Возвращаем мороз при сдвинутом окне, затрагивающем все четыре блока.
+    settings.baseTemperature = before.terrain.baseTemperature;
+    REQUIRE(cache.configure(42, settings));
+    REQUIRE(cache.assemble({32, 32}, {96, 96}, after));
+    CHECK(cache.generatedTiles() == generated);
+    for (int i = 0; i < after.size.area(); ++i) {
+        const int x = after.origin.x + cellX(i, after.size.width);
+        const int y = after.origin.y + cellY(i, after.size.width);
+        REQUIRE(after.terrain.phenomena[i] == before.terrain.phenomena[idx(x, y, before.size.width)]);
+    }
+}
+
+TEST_CASE("Кэш пересчитывает биомы по местной температуре при похолодании и потеплении") {
+    TerrainCache cache;
+    World initial, current;
+    cache.configure(42, {});
+    REQUIRE(cache.assemble({}, {128, 128}, initial));
+    const auto generated = cache.generatedTiles();
+
+    bool snowyMeadow = false, snowyFormerDesert = false, snowyTaiga = false;
+    for (float base : {6.f, -20.f, Climate::defaultBaseTemperature}) {
+        CAPTURE(base);
+        const TerrainSettings settings{.baseTemperature = base};
+        REQUIRE(cache.configure(42, settings));
+        REQUIRE(cache.assemble({}, initial.size, current));
+        CHECK(cache.generatedTiles() == generated);
+
+        TerrainCache fresh;
+        World expected;
+        fresh.configure(42, settings);
+        REQUIRE(fresh.assemble({}, initial.size, expected));
+        CHECK(current.hydro.channel == expected.hydro.channel);
+        CHECK(current.hydro.rivers == expected.hydro.rivers);
+        CHECK(current.terrain.phenomena == expected.terrain.phenomena);
+        for (int i = 0; i < initial.size.area(); ++i) {
+            const auto climate = current.climateAt(i);
+            const auto biome = current.biomeAt(i);
+            const auto resource = current.resourceAt(i);
+            REQUIRE(climate == expected.climateAt(i));
+            REQUIRE(biome == expected.biomeAt(i));
+            REQUIRE(resource == expected.resourceAt(i));
+            if (biome == Biome::Desert) {
+                REQUIRE(climate.temperature >= 18.f);
+                REQUIRE(climate.humidity < .32f);
+            }
+            if (biome == Biome::Swamp) { REQUIRE(climate.temperature > 5.f); }
+            switch (initial.biomeAt(i)) {
+            case Biome::Meadow:
+                REQUIRE(biome == Biome::Meadow);
+                snowyMeadow |= current.hasSnow(i);
+                break;
+            case Biome::Desert:
+                REQUIRE(biome == (climate.temperature >= 18.f ? Biome::Desert : Biome::Meadow));
+                REQUIRE(resource != Resource::Timber);
+                snowyFormerDesert |= current.hasSnow(i);
+                break;
+            case Biome::Forest:
+                REQUIRE(biome == (climate.temperature > 5.f ? Biome::Forest : Biome::Taiga));
+                snowyTaiga |= current.hasSnow(i);
+                break;
+            default: break;
+            }
+        }
+    }
+    CHECK(current.hydro.channel == initial.hydro.channel);
+    CHECK(current.terrain.phenomena == initial.terrain.phenomena);
+    CHECK(snowyMeadow);
+    CHECK(snowyFormerDesert);
+    CHECK(snowyTaiga);
+}
+
+TEST_CASE("Сезонное похолодание покрывает песок снегом, замораживает воду и скрывает только зерно") {
+    TerrainCache cache;
+    World initial, current;
+    cache.configure(42, {});
+    REQUIRE(cache.assemble({}, {128, 128}, initial));
+    const auto generated = cache.generatedTiles();
+    REQUIRE_FALSE(initial.hydro.rivers.empty());
+
+    const TerrainSettings winter{.seasonalOffset = -50.f};
+    REQUIRE(cache.configure(42, winter));
+    CHECK_FALSE(cache.configure(42, winter));
+    REQUIRE(cache.assemble({64, 64}, {64, 64}, current));
+    REQUIRE(cache.assemble({}, initial.size, current));
+    CHECK(current.hydro.rivers == initial.hydro.rivers);
+    CHECK(current.hydro.channel == initial.hydro.channel);
+    bool desert = false, beach = false, water = false, grain = false;
+    for (int i = 0; i < initial.size.area(); ++i) {
+        const auto biome = initial.biomeAt(i);
+        auto climate = initial.climateAt(i);
+        REQUIRE(current.generationClimateAt(i) == climate);
+        climate.temperature = std::max(Climate::minTemperature, climate.temperature + winter.seasonalOffset);
+        REQUIRE(current.climateAt(i) == climate);
+        REQUIRE(current.biomeAt(i) == (biome == Biome::Forest ? Biome::Taiga : biome));
+        const auto resource = initial.resourceAt(i);
+        REQUIRE(current.resourceAt(i) == (resource == Resource::Grain ? Resource::None : resource));
+        REQUIRE(current.hasSnow(i) == !initial.isWater(i));
+        REQUIRE(current.hasIce(i) == (initial.isWater(i) || initial.hydro.isRiver(i)));
+        desert |= biome == Biome::Desert;
+        beach |= biome == Biome::Beach;
+        water |= initial.isWater(i);
+        grain |= resource == Resource::Grain;
+    }
+    CHECK(desert);
+    CHECK(beach);
+    CHECK(water);
+    CHECK(grain);
+
+    REQUIRE(cache.configure(42, {}));
+    REQUIRE(cache.assemble({}, initial.size, current));
+    CHECK(cache.generatedTiles() == generated);
+    CHECK(current.terrain.seasonalOffset == 0.f);
+    CHECK(current.terrain.phenomena == initial.terrain.phenomena);
+    for (int i = 0; i < initial.size.area(); ++i) {
+        REQUIRE(current.resourceAt(i) == initial.resourceAt(i));
+    }
+}
+
+TEST_CASE("При −20 °C озеро на стартовой карте seed 42 полностью замерзает и остаётся подо льдом при прокрутке") {
+    TerrainCache cache;
+    World world;
+    const auto checkWater = [&](GridOrigin origin, bool frozen) {
+        // Оба окна включают всю стартовую область, в том числе тёплый участок озера.
+        REQUIRE(cache.assemble(origin, {128 - origin.x, 128 - origin.y}, world));
+        bool foundWater = false;
+        for (int y = 0; y < 128; ++y) {
+            for (int x = 0; x < 128; ++x) {
+                const int i = idx(x - origin.x, y - origin.y, world.size.width);
+                if (!world.isWater(i)) { continue; }
+                foundWater = true;
+                REQUIRE(world.hasIce(i) == frozen);
+            }
+        }
+        REQUIRE(foundWater);
+    };
+
+    cache.configure(42, {.baseTemperature = 40.f});
+    checkWater({}, false);
+    cache.configure(42, {.baseTemperature = -20.f});
+    checkWater({}, true);
+    checkWater({-23, -11}, true);
+    cache.configure(42, {.baseTemperature = 40.f});
+    checkWater({}, false);
 }
 
 TEST_CASE("Сдвиг окна сохраняет подсветку и тип водоёмов на общей части карты") {

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <limits>
 
+#include "genesis/scrolling_hydrology.hpp"
+
 namespace genesis {
 namespace {
 
@@ -18,15 +20,21 @@ TerrainCache::TerrainCache(std::size_t capacity) : capacity_(std::max<std::size_
     request_.spec.width = request_.spec.height = tileSide;
 }
 
-bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings) {
+bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, World* window) {
     if (seed != request_.seed || !settings.sameNoise(request_.spec.terrain)) {
         tiles_.clear();
         recent_.clear();
     } else if (settings.splines != request_.spec.terrain.splines) {
         // При перетаскивании узла пересчитаем только запрошенные блоки.
         for (auto& [key, tile] : tiles_) { tile.heightsDirty = true; }
-    } else {
-        return false;
+    } else if (settings.baseTemperature == request_.spec.terrain.baseTemperature) {
+        if (settings.seasonalOffset == request_.spec.terrain.seasonalOffset) { return false; }
+        if (window && !window->terrain.samples.empty()) {
+            request_.spec.terrain.seasonalOffset = settings.seasonalOffset;
+            applyTemperatures(window->terrain, settings.baseTemperature, settings.seasonalOffset,
+                              settings.splines.coastHeight());
+            return false;
+        }
     }
     request_.seed = seed;
     request_.spec.terrain = settings;
@@ -37,9 +45,16 @@ const Terrain* TerrainCache::tile(Key key) {
     if (auto found = tiles_.find(key); found != tiles_.end()) {
         auto& cached = found->second;
         recent_.splice(recent_.begin(), recent_, cached.position);
+        const auto& settings = request_.spec.terrain;
         if (cached.heightsDirty) {
-            applyTerrainSplines(cached.terrain, request_.spec.terrain.splines);
+            cached.terrain.baseTemperature = settings.baseTemperature;
+            cached.terrain.seasonalOffset = settings.seasonalOffset;
+            applyTerrainSplines(cached.terrain, settings.splines);
             cached.heightsDirty = false;
+        } else if (cached.terrain.baseTemperature != settings.baseTemperature ||
+                   cached.terrain.seasonalOffset != settings.seasonalOffset) {
+            applyTemperatures(cached.terrain, settings.baseTemperature, settings.seasonalOffset,
+                              settings.splines.coastHeight());
         }
         return &cached.terrain;
     }
@@ -56,7 +71,7 @@ const Terrain* TerrainCache::tile(Key key) {
     return &tiles_.emplace(key, Tile{std::move(terrain), recent_.begin()}).first->second.terrain;
 }
 
-bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
+bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& world) {
     const auto valid = [](int32_t start, int32_t length) {
         return length > 0 && start >= limits::cellCoordinate.min &&
                int64_t{start} + length - 1 <= limits::cellCoordinate.max;
@@ -69,6 +84,8 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
     world.size = size;
     world.seed = request_.seed;
     auto& terrain = world.terrain;
+    terrain.baseTemperature = request_.spec.terrain.baseTemperature;
+    terrain.seasonalOffset = request_.spec.terrain.seasonalOffset;
     terrain.samples.resize(size.area());
     terrain.elevation.resize(size.area());
     terrain.phenomena.resize(size.area());
@@ -89,6 +106,18 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world) {
         }
     }
     world.water = WaterBodies(size, terrain.elevation, request_.spec.terrain.splines, kSeaSpan);
+    static_assert(kSeaSpan >= kRiverPadding);
+    buildScrollingHydrology(world);
+    world.settlements.clear();
+    world.roads.clear();
+    return true;
+}
+
+bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world, int32_t padding) {
+    if (padding < 0 || 2LL * padding >= std::min(size.width, size.height)) { return false; }
+    if (!assembleLandscape(origin, size, world)) { return false; }
+    placeSettlements(world);
+    buildRoads(world, true, padding);
     return true;
 }
 

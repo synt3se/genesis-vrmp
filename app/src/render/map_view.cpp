@@ -6,7 +6,10 @@
 #include <utility>
 
 #include "cartography/map_image.hpp"
+#include "cartography/rivers.hpp"
+#include "cartography/settlements.hpp"
 #include "genesis/grid.hpp"
+#include "render/load_terrain_assets.hpp"
 #include "ui/minimap.hpp"
 #include "visual_map.hpp"
 
@@ -23,6 +26,36 @@ constexpr int kMargin = TerrainCache::tileSide / 2;
 constexpr int kMaxVisibleSide = 2048;
 constexpr Pixel kHoverColor{255, 255, 255, 110};
 constexpr Pixel kSelectedColor{255, 210, 60, 255};
+
+// Разрешение зависит только от зума и размера окна. Оставляем место для
+// запаса по краям и ограничиваем память при максимальном отдалении.
+constexpr int kMarginPixels = 256;
+int terrainScale(SDL_Renderer* renderer, float zoom, float viewportSide) {
+    const auto limit = SDL_GetNumberProperty(SDL_GetRendererProperties(renderer),
+                                             SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
+    const int maxSide = limit > 0 ? std::min<Sint64>(4096, limit) : 4096;
+    const int cells = static_cast<int>(std::ceil(viewportSide / zoom)) + 1;
+    int scale = 1;
+    while (scale < kTileSize && scale * 1.5f <= zoom && cells * 2 * scale + 2 * kMarginPixels <= maxSide) {
+        scale *= 2;
+    }
+    return scale;
+}
+
+// Для русел и стрелок нужна та же детализация, что и у карты биомов.
+// На слое водоёмов каждый квадрат сохраняет точный цвет шкалы глубины.
+PixelImage waterBackground(const PixelImage& cells, int scale) {
+    if (!cells.valid()) { return {}; }
+    PixelImage image{cells.width * scale, cells.height * scale, {}};
+    image.pixels.resize(static_cast<std::size_t>(image.width) * image.height);
+    for (int y = 0; y < image.height; ++y) {
+        auto out = image.pixels.begin() + y * image.width;
+        for (int x = 0; x < cells.width; ++x) {
+            out = std::fill_n(out, scale, cells.pixels[idx(x, y / scale, cells.width)]);
+        }
+    }
+    return image;
+}
 
 bool upload(SDL_Renderer* renderer, TexturePtr& texture, const PixelImage& image) {
     // При изменении размера сохраняем старую текстуру до успешной загрузки новой.
@@ -62,14 +95,19 @@ float distance(SDL_FPoint a, SDL_FPoint b) {
 
 } // namespace
 
-bool MapView::setBackground(SDL_Renderer* renderer, PixelImage image, const GenerationRequest* request) {
+MapView::MapView() : assets_(loadTerrainAssets()) {}
+
+bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display,
+                            const GenerationRequest* request) {
+    auto image = paintMap(map, display);
+    PixelImage ground;
     if (!image.valid() || image.width > std::numeric_limits<int>::max() / kBytesPerPixel) {
         SDL_Log("Invalid map or image dimensions");
         return false;
     }
     if (request) {
         if (!cache_) { cache_.emplace(); }
-        if (cache_->configure(request->seed, request->spec.terrain)) {
+        if (cache_->configure(request->seed, request->spec.terrain, painted_.w ? &window_ : nullptr)) {
             painted_ = {};
             if (request->seed != window_.seed) {
                 window_ = {};
@@ -78,9 +116,26 @@ bool MapView::setBackground(SDL_Renderer* renderer, PixelImage image, const Gene
             }
         }
         repaint_ = true;
-    } else if (!upload(renderer, texture_, image)) {
-        return false;
+    } else {
+        const MapRegion region{0, 0, map.width, map.height};
+        if (display.activeLayer() == MapLayer::Terrain && (assets_.hasAtlas() || !map.rivers.empty())) {
+            ground = paintTerrain(map, display, region, assets_, kGroundScale);
+        } else if (display.activeLayer() == MapLayer::Water && !map.rivers.empty()) {
+            ground = waterBackground(image, kGroundScale);
+        }
+        if (ground.valid() && !map.rivers.empty()) {
+            // Снимок v2. Для 3D оставляем текстуру земли без русел.
+            auto view = ground;
+            auto flat = display;
+            flat.threeD = false;
+            paintRivers(view, map, flat, region);
+            if (!upload(renderer, texture_, view)) { return false; }
+        } else if (!upload(renderer, texture_, ground.valid() ? ground : image)) {
+            return false;
+        }
+        textureScale_ = ground.valid() ? kGroundScale : 1;
     }
+    ground_ = std::move(ground);
 
     const bool resized = image.width != colors_.width || image.height != colors_.height;
     minimap_.reset();
@@ -95,25 +150,64 @@ bool MapView::setBackground(SDL_Renderer* renderer, PixelImage image, const Gene
 
 bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
     const auto visible = visibleCells(camera_, viewport_);
-    const SDL_Rect next{visible.x - kMargin, visible.y - kMargin,
-                        visible.w + 2 * kMargin, visible.h + 2 * kMargin};
+    const bool terrain = display.activeLayer() == MapLayer::Terrain &&
+                         (display.activeMode() == MapMode::Normal || display.climateOpacity < 1.f);
+    const bool showRivers = terrain || display.activeLayer() == MapLayer::Water;
+    const int scale = showRivers
+        ? terrainScale(renderer, camera_.zoom, std::max(viewport_.w, viewport_.h)) : 1;
+    const int margin = std::min(kMargin, kMarginPixels / scale);
+    const SDL_Rect next{visible.x - margin, visible.y - margin,
+                        visible.w + 2 * margin, visible.h + 2 * margin};
     PreviousImage previous;
     const bool oversized = painted_.w > 2 * next.w || painted_.h > 2 * next.h;
-    if (oversized || visible.x <= painted_.x || visible.y <= painted_.y ||
+    if (scale != textureScale_ || oversized || visible.x <= painted_.x || visible.y <= painted_.y ||
         visible.x + visible.w >= painted_.x + painted_.w ||
         visible.y + visible.h >= painted_.y + painted_.h) {
-        const GridOrigin origin{next.x - kSeaSpan, next.y - kSeaSpan};
-        const GridSize size{next.w + 2 * kSeaSpan, next.h + 2 * kSeaSpan};
-        if (!cache_->assemble(origin, size, window_)) { return false; }
-        if (!repaint_) {
-            previous = {&windowColors_, next.x - painted_.x, next.y - painted_.y};
+        const GridOrigin origin{next.x - kMapPadding, next.y - kMapPadding};
+        const GridSize size{next.w + 2 * kMapPadding, next.h + 2 * kMapPadding};
+        // При приближении новый участок с запасом часто уже целиком в окне.
+        // В этом случае достаточно заново отрисовать его в нужном масштабе.
+        const bool reuse = painted_.w && origin.x >= window_.origin.x && origin.y >= window_.origin.y &&
+            origin.x + size.width <= window_.origin.x + window_.size.width &&
+            origin.y + size.height <= window_.origin.y + window_.size.height &&
+            window_.size.width <= 2 * size.width && window_.size.height <= 2 * size.height;
+        if (!reuse && !cache_->assemble(origin, size, window_, kMapPadding)) { return false; }
+        if (!repaint_ && scale == textureScale_ && SDL_HasRectIntersection(&next, &painted_)) {
+            previous = {&windowColors_, (next.x - painted_.x) * scale, (next.y - painted_.y) * scale};
         }
         painted_ = next;
         repaint_ = true;
     }
-    if (!repaint_) { return true; }
-    windowColors_ = paintMap(VisualMap{window_}, display, {kSeaSpan, kSeaSpan, painted_.w, painted_.h}, previous);
-    if (!upload(renderer, texture_, windowColors_)) { return false; }
+    // При уменьшении текстуры SDL может пропустить целый ряд пикселей ручья.
+    const bool downsampled = scale == kGroundScale && camera_.zoom < scale;
+    if (!repaint_ && resources2D_ == display.showResources() && settlements2D_ == display.showSettlements() &&
+        downsampledStreams_ == downsampled) { return true; }
+    const MapRegion region{painted_.x - window_.origin.x, painted_.y - window_.origin.y, painted_.w, painted_.h};
+    const VisualMap map{window_};
+    if (repaint_) {
+        windowColors_ = display.activeLayer() == MapLayer::Water && scale > 1
+            ? waterBackground(paintMap(map, display, region), scale)
+            : paintTerrain(map, display, region, assets_, scale, previous);
+        if (!windowColors_.valid()) { return false; }
+    }
+    // Храним исходную карту для прокрутки и мгновенного отключения подсветки.
+    labels2D_.clear();
+    settlementLabels2D_.clear();
+    if (display.showResources() || display.showSettlements() || (showRivers && !map.rivers.empty())) {
+        auto image = windowColors_;
+        if (display.showResources()) {
+            labels2D_ = paintResources(image, {region.width, region.height}, resourceMask(window_, region));
+        }
+        paintRivers(image, map, display, region, downsampled ? .71f : 0.f);
+        settlementLabels2D_ = paintSettlements(image, map, display, region);
+        if (!upload(renderer, texture_, image)) { return false; }
+    } else if (!upload(renderer, texture_, windowColors_)) {
+        return false;
+    }
+    resources2D_ = display.showResources();
+    settlements2D_ = display.showSettlements();
+    downsampledStreams_ = downsampled;
+    textureScale_ = scale;
     repaint_ = false;
     return true;
 }
@@ -126,10 +220,26 @@ bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& map, const Ma
     threeD_ = display.threeD;
     if (viewport_.w < 1 || viewport_.h < 1) { return true; }
     if (!threeD_) { return !cache_ || prepareWindow(renderer, display); }
-    if (!frameDirty_ && frameWireframe_ == display.wireframe) { return true; }
+    const bool resources = map.generatedWorld() && display.showResources();
+    const bool settlements = map.generatedWorld() && display.showSettlements();
+    if (!frameDirty_ && frameWireframe_ == display.wireframe && resources3D_ == resources &&
+        settlements3D_ == settlements) { return true; }
 
+    if (display.layer == MapLayer::Terrain && assets_.hasAtlas() && !ground_.valid()) {
+        ground_ = paintTerrain(map, display, {0, 0, map.width, map.height}, assets_, kGroundScale);
+    }
     auto frame = renderTerrain3D(map, colors_, display, orbit_, static_cast<int>(viewport_.w),
-                                 static_cast<int>(viewport_.h));
+                                 static_cast<int>(viewport_.h), ground_.valid() ? &ground_ : nullptr);
+    labels3D_.clear();
+    if (resources) {
+        // Буфер выбора уже учитывает берег и участки, скрытые за склонами.
+        const auto mask = resourceMask(*map.generatedWorld(), {0, 0, map.width, map.height});
+        std::vector<Resource> visible(frame.cells.size());
+        for (std::size_t i = 0; i < frame.cells.size(); ++i) {
+            if (frame.cells[i] >= 0) { visible[i] = mask[frame.cells[i]]; }
+        }
+        labels3D_ = paintResources(frame.image, {frame.image.width, frame.image.height}, visible, frame.overlayPixels);
+    }
     highlightCell(frame, selectedCell());
     if (frame.image.pixels.empty() || !upload(renderer, preview_, frame.image)) {
         threeD_ = false;
@@ -138,6 +248,8 @@ bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& map, const Ma
     frame_ = std::move(frame);
     frameDirty_ = false;
     frameWireframe_ = display.wireframe;
+    resources3D_ = resources;
+    settlements3D_ = settlements;
     return true;
 }
 
@@ -263,8 +375,8 @@ void MapView::clampCamera(std::optional<SDL_FPoint> anchor) {
         zoomAt(camera_, anchor.value_or(center), minZoom / camera_.zoom);
     }
     // Ограничены лишь представимые координаты шума с учётом запаса за экраном.
-    constexpr double low = limits::cellCoordinate.min + kMargin + kSeaSpan;
-    constexpr double end = limits::cellCoordinate.max + 1 - kMargin - kSeaSpan;
+    constexpr double low = limits::cellCoordinate.min + kMargin + kMapPadding;
+    constexpr double end = limits::cellCoordinate.max + 1 - kMargin - kMapPadding;
     const double scale = camera_.zoom;
     camera_.x = std::clamp(camera_.x, low - viewport_.x / scale, end - (viewport_.x + viewport_.w) / scale);
     camera_.y = std::clamp(camera_.y, low - viewport_.y / scale, end - (viewport_.y + viewport_.h) / scale);
@@ -301,7 +413,7 @@ int32_t MapView::hoveredCell() const {
     return mouse_ ? localIndex(cellAt(*mouse_)) : -1;
 }
 
-void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display) {
+void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display, const VisualMap& base) {
     if (viewport_.w <= 0 || viewport_.h <= 0) { return; }
     if (camera_.zoom * colors_.width <= viewport_.w + .5f &&
         camera_.zoom * colors_.height <= viewport_.h + .5f) { return; }
@@ -315,10 +427,15 @@ void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display) {
             World start;
             const MapRegion crop{kSeaSpan, kSeaSpan, colors_.width, colors_.height};
             const GridSize size{crop.width + 2 * kSeaSpan, crop.height + 2 * kSeaSpan};
-            if (!cache_->assemble({-kSeaSpan, -kSeaSpan}, size, start) ||
-                !upload(renderer, minimap_, paintMap(VisualMap{start}, display, crop))) {
-                return;
-            }
+            if (!cache_->assembleLandscape({-kSeaSpan, -kSeaSpan}, size, start)) { return; }
+            const VisualMap map{start};
+            auto image = paintMap(map, display, crop);
+            paintRivers(image, map, display, crop);
+            if (!upload(renderer, minimap_, image)) { return; }
+        } else if (needsNeighbors && !base.rivers.empty()) {
+            auto image = colors_;
+            paintRivers(image, base, display, {0, 0, base.width, base.height});
+            if (!upload(renderer, minimap_, image)) { return; }
         } else if (!upload(renderer, minimap_, colors_)) {
             return;
         }
@@ -328,7 +445,11 @@ void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display) {
 
 void MapView::draw(SDL_Renderer* renderer) {
     if (threeD_) {
-        if (preview_) { SDL_RenderTexture(renderer, preview_.get(), nullptr, &viewport_); }
+        if (preview_) {
+            SDL_RenderTexture(renderer, preview_.get(), nullptr, &viewport_);
+            icons_.draw(renderer, labels3D_, viewport_.x, viewport_.y, 1.f);
+            icons_.drawSettlements(renderer, frame_.settlementLabels, viewport_.x, viewport_.y, 1.f);
+        }
         return;
     }
     if (!texture_) { return; }
@@ -340,7 +461,9 @@ void MapView::draw(SDL_Renderer* renderer) {
     const SDL_Rect guard{visible.x - 1, visible.y - 1, visible.w + 2, visible.h + 2};
     SDL_Rect part;
     if (!SDL_GetRectIntersection(&guard, &bounds, &part)) { return; }
-    const SDL_FRect source{float(part.x - bounds.x), float(part.y - bounds.y), float(part.w), float(part.h)};
+    const float scale = textureScale_;
+    const SDL_FRect source{(part.x - bounds.x) * scale, (part.y - bounds.y) * scale,
+                           part.w * scale, part.h * scale};
     const auto projected = cellsToScreen(camera_, part);
     // У программного рендерера SDL целочисленная сетка. Округляем общие границы
     // вместо независимого усечения позиции и размера прямоугольника.
@@ -351,6 +474,9 @@ void MapView::draw(SDL_Renderer* renderer) {
                         static_cast<int>(viewport_.w), static_cast<int>(viewport_.h)};
     SDL_SetRenderClipRect(renderer, &clip);
     SDL_RenderTexture(renderer, texture_.get(), &source, &mapScreen);
+    const auto world = cellsToScreen(camera_, bounds);
+    icons_.draw(renderer, labels2D_, world.x, world.y, camera_.zoom);
+    icons_.drawSettlements(renderer, settlementLabels2D_, world.x, world.y, camera_.zoom);
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     if (mouse_) { drawCellOutline(renderer, cellAt(*mouse_), kHoverColor); }

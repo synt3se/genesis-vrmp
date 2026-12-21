@@ -8,6 +8,7 @@ namespace genesis {
 struct Climate {
     static constexpr float minTemperature = -20.f;
     static constexpr float maxTemperature = 40.f;
+    static constexpr float defaultBaseTemperature = 14.f;
 
     float temperature;
     float humidity;

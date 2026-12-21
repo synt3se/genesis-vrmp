@@ -7,6 +7,8 @@
 #include "genesis/cell_phenomena.hpp"
 #include "genesis/climate.hpp"
 #include "genesis/grid.hpp"
+#include "genesis/hydrology.hpp"
+#include "genesis/settlements.hpp"
 #include "genesis/terrain_splines.hpp"
 #include "genesis/water_bodies.hpp"
 
@@ -26,12 +28,16 @@ struct TerrainSample {
 
 [[nodiscard]] float terrainHeight(TerrainSample sample);
 [[nodiscard]] float terrainHeight(TerrainSample sample, const TerrainSplines& splines);
-[[nodiscard]] CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel);
+[[nodiscard]] CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel,
+                                            float baseTemperature = Climate::defaultBaseTemperature,
+                                            float seasonalOffset = 0.f);
 
 struct Terrain {
     std::vector<float> elevation;
     std::vector<TerrainSample> samples;
     std::vector<CellPhenomena> phenomena;
+    float baseTemperature = Climate::defaultBaseTemperature;
+    float seasonalOffset = 0.f;
 };
 
 struct World {
@@ -42,16 +48,25 @@ struct World {
     Terrain terrain;
     WaterBodies water;
     GridOrigin origin{};
+    Hydrology hydro;
+    std::vector<Settlement> settlements;
+    std::vector<Road> roads;
 
     [[nodiscard]] bool isWater(int32_t cell) const { return water.at(cell) != WaterKind::Dry; }
     [[nodiscard]] bool isSea(int32_t cell) const { return water.at(cell) == WaterKind::Sea; }
 
+    // Условия генерации и текущая погода с сезонной поправкой.
+    [[nodiscard]] Climate generationClimateAt(int32_t cell) const;
     [[nodiscard]] Climate climateAt(int32_t cell) const;
     [[nodiscard]] Biome biomeAt(int32_t cell) const;
-    [[nodiscard]] CellPhenomena phenomenaAt(int32_t cell) const {
-        return terrain.phenomena.empty() ? CellPhenomena{} : terrain.phenomena[cell];
+    // Участок до выпадения снега и доступный сейчас ресурс.
+    [[nodiscard]] Resource potentialResourceAt(int32_t cell) const;
+    [[nodiscard]] Resource resourceAt(int32_t cell) const;
+    [[nodiscard]] CellPhenomena phenomenaAt(int32_t cell) const;
+    [[nodiscard]] bool hasSnow(int32_t cell) const {
+        return !terrain.phenomena.empty() && terrain.phenomena[cell].has(CellPhenomenon::Snow);
     }
-    [[nodiscard]] bool hasSnow(int32_t cell) const { return phenomenaAt(cell).has(CellPhenomenon::Snow); }
+    [[nodiscard]] bool hasIce(int32_t cell) const { return phenomenaAt(cell).has(CellPhenomenon::Ice); }
 
     [[nodiscard]] float waterDepthAt(int32_t cell) const {
         // У затопленной клетки на отметке уровня глубина может быть нулевой.

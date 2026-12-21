@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <optional>
 
+#include "cartography/terrain_assets.hpp"
 #include "render/camera.hpp"
+#include "render/resource_icons.hpp"
 #include "render/terrain_3d.hpp"
 #include "sdl_ptr.hpp"
 #include "terrain_cache.hpp"
@@ -14,12 +16,14 @@ namespace genesis {
 
 class MapView {
 public:
-    bool setBackground(SDL_Renderer* renderer, PixelImage image, const GenerationRequest* request);
+    MapView();
+    bool setBackground(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display,
+                       const GenerationRequest* request);
     bool prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display);
     VisualMap activeMap(const VisualMap& base) const;
     void setViewport(const SDL_FRect& area);
     void draw(SDL_Renderer* renderer);
-    void drawMinimap(SDL_Renderer* renderer, const MapDisplay& display);
+    void drawMinimap(SDL_Renderer* renderer, const MapDisplay& display, const VisualMap& base);
 
     void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
     void clearHover() { mouse_.reset(); }
@@ -40,7 +44,16 @@ private:
     void selectCell(std::optional<SDL_Point> cell);
     void drawCellOutline(SDL_Renderer* renderer, std::optional<SDL_Point> cell, Pixel color) const;
 
+    TerrainAssets assets_;
+    ResourceIcons icons_;
+    std::vector<ResourceLabel> labels2D_, labels3D_;
+    std::vector<SettlementLabel> settlementLabels2D_;
+    bool resources2D_ = false, resources3D_ = false;
+    bool settlements2D_ = false, settlements3D_ = false;
+    bool downsampledStreams_ = false;
     PixelImage colors_;
+    PixelImage ground_;
+    int textureScale_ = 1;
     SDL_FRect viewport_{};
     bool threeD_ = false;
 

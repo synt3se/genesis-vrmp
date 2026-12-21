@@ -12,8 +12,10 @@ struct VisualMap;
 
 // Карта и легенда используют одну палитру. Позиция на шкале от 0 до 1.
 inline constexpr Pixel kSnowColor{234, 243, 252, 255};
+inline constexpr Pixel kIceColor{166, 213, 242, 255};
 [[nodiscard]] Pixel biomeColor(Biome biome);
 [[nodiscard]] Pixel heatmapColor(MapMode mode, float fraction);
+[[nodiscard]] Pixel climateColor(MapMode mode, Climate climate);
 
 // Координаты в клетках относительно левого верхнего угла переданной карты.
 struct MapRegion {

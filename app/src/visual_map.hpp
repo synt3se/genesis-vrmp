@@ -25,6 +25,7 @@ struct VisualMap {
     uint64_t seed = 0;
     std::optional<float> level;
     std::span<const float> elevation;
+    std::span<const RiverSegment> rivers;
 
     [[nodiscard]] const World* generatedWorld() const { return world_; }
     [[nodiscard]] bool hasElevation() const;

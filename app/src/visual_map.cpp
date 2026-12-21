@@ -10,11 +10,11 @@ VisualMap::VisualMap(const WorldGenerator& generator) : VisualMap(generator.worl
 
 VisualMap::VisualMap(const World& world)
     : width(world.size.width), height(world.size.height), seed(world.seed), level(world.water.level()),
-      elevation(world.terrain.elevation), world_(&world) {}
+      elevation(world.terrain.elevation), rivers(world.hydro.rivers), world_(&world) {}
 
 VisualMap::VisualMap(const Snapshot& snapshot)
     : width(snapshot.width), height(snapshot.height), seed(snapshot.seed), level(snapshot.seaLevel),
-      elevation(snapshot.elevation), snapshotWater_(snapshot.water),
+      elevation(snapshot.elevation), rivers(snapshot.rivers), snapshotWater_(snapshot.water),
       snapshotDepths_(snapshot.depths) {}
 
 bool VisualMap::hasElevation() const {

@@ -11,7 +11,8 @@ namespace genesis {
 namespace {
 
 enum class Field : uint32_t {
-    Continentalness = 0, Erosion = 1000, PeaksValleys = 2000, Temperature = 3000, Humidity = 4000
+    Continentalness = 0, Erosion = 1000, PeaksValleys = 2000, Temperature = 3000, Humidity = 4000,
+    Grain = 5000, Iron = 6000
 };
 
 FastNoiseLite noise(uint64_t seed, Field field, float scaleMeters, int octaves, float gain) {
@@ -52,10 +53,33 @@ void updateCell(Terrain& terrain, std::size_t i, const TerrainSplines& splines) 
     const auto& sample = terrain.samples[i];
     const float height = terrainHeight(sample, splines);
     terrain.elevation[i] = height;
-    terrain.phenomena[i] = terrainPhenomena(sample, height, splines.coastHeight());
+    terrain.phenomena[i] = terrainPhenomena(sample, height, splines.coastHeight(),
+                                           terrain.baseTemperature, terrain.seasonalOffset);
 }
 
 } // namespace
+
+Resource World::potentialResourceAt(int32_t cell) const {
+    // Вне подходящего биома шум не нужен. При этом пороге участки
+    // занимают в среднем пятую часть площади биома.
+    const auto inPatch = [&](Field field, float scaleMeters) {
+        const double x = cellCenterMeters(origin.x + cellX(cell, size.width));
+        const double y = cellCenterMeters(origin.y + cellY(cell, size.width));
+        return noise(seed, field, scaleMeters, 2, .18f).GetNoise(x, y) > .48f;
+    };
+    switch (biomeAt(cell)) {
+    case Biome::Forest:
+    case Biome::Taiga: return Resource::Timber;
+    case Biome::Meadow: return inPatch(Field::Grain, 448.f) ? Resource::Grain : Resource::None;
+    case Biome::Mountain: return inPatch(Field::Iron, 240.f) ? Resource::Iron : Resource::Stone;
+    default: return Resource::None;
+    }
+}
+
+Resource World::resourceAt(int32_t cell) const {
+    const auto kind = potentialResourceAt(cell);
+    return kind == Resource::Grain && hasSnow(cell) ? Resource::None : kind;
+}
 
 void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
     const auto& settings = request.spec.terrain;
@@ -76,6 +100,8 @@ void buildTerrain(const GenerationRequest& request, Terrain& terrain) {
         };
     };
 
+    terrain.baseTemperature = settings.baseTemperature;
+    terrain.seasonalOffset = settings.seasonalOffset;
     terrain.samples.resize(size.area());
     terrain.elevation.resize(size.area());
     terrain.phenomena.resize(size.area());
@@ -122,6 +148,22 @@ void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines) {
             updateCell(terrain, i, splines);
         }
     });
+}
+
+void applyTemperatures(Terrain& terrain, float baseTemperature, float seasonalOffset, float seaLevel) {
+    terrain.baseTemperature = baseTemperature;
+    terrain.seasonalOffset = seasonalOffset;
+    terrain.phenomena.resize(terrain.samples.size());
+    forCellRanges(terrain.samples.size(), [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+            terrain.phenomena[i] = terrainPhenomena(terrain.samples[i], terrain.elevation[i], seaLevel,
+                                                   baseTemperature, seasonalOffset);
+        }
+    });
+}
+
+void applyBaseTemperature(Terrain& terrain, float baseTemperature, float seaLevel) {
+    applyTemperatures(terrain, baseTemperature, terrain.seasonalOffset, seaLevel);
 }
 
 } // namespace genesis

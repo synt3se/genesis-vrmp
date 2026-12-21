@@ -36,9 +36,12 @@ using GenerationResult = std::variant<InputError, GenerationOutcome>;
 [[nodiscard]] std::optional<InputError> generateTerrainRegion(const GenerationRequest& request, Terrain& terrain);
 // Пересчитывает высоты и явления по сохранённым шумам и уже проверенным сплайнам.
 void applyTerrainSplines(Terrain& terrain, const TerrainSplines& splines);
+// Обновляет климат и явления по готовым высотам и шумам.
+void applyTemperatures(Terrain& terrain, float baseTemperature, float seasonalOffset, float seaLevel);
+void applyBaseTemperature(Terrain& terrain, float baseTemperature, float seaLevel);
 
 enum class GenerationStage {
-    Terrain, Water
+    Terrain, Water, Hydrology, Settlements, Roads
 };
 
 // Один генератор хранит один мир. Заимствованные данные действительны до его обновления.
@@ -57,7 +60,7 @@ public:
         return run(request, false);
     }
 
-    // Генерирует рельеф и водоёмы, повторно используя готовые расчёты.
+    // Генерирует рельеф, водоёмы и реки, повторно используя готовые расчёты.
     [[nodiscard]] std::optional<InputError> generateTerrain(const GenerationRequest& request = {}) {
         return update(request);
     }

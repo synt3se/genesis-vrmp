@@ -145,20 +145,52 @@ TEST_CASE("Фильтры климата накладываются на рел�
     }
 }
 
-TEST_CASE("Светлая шапка видна только на заснеженной вершине в обоих видах") {
+TEST_CASE("Снег виден на равнине и в горах в обоих видах") {
     World world;
-    world.size = {2, 1};
-    world.terrain.elevation = {1.f, 1.f};
-    // У вершин одинаковый климат, различается только сохранённый флаг снега.
-    world.terrain.samples.assign(2, {.temperatureNoise = -.5f});
-    world.terrain.phenomena.resize(2);
+    world.size = {4, 1};
+    world.terrain.elevation = {1.f, 1.f, .4f, .4f};
+    world.terrain.samples.assign(4, {.temperatureNoise = -.5f});
+    world.terrain.phenomena.resize(4);
     world.terrain.phenomena[1].set(CellPhenomenon::Snow);
+    world.terrain.phenomena[2].set(CellPhenomenon::Snow);
     world.water = WaterBodies(world.size, world.terrain.elevation);
     for (bool threeD : {false, true}) {
-        const auto colors = paintMap(VisualMap{world}, {.threeD = threeD});
+        MapDisplay display{.threeD = threeD};
+        display.style.ambient = 1.f;
+        const auto colors = paintMap(VisualMap{world}, display);
         REQUIRE(colors.valid());
         CHECK(colors.pixels[0][0] < 190);
         CHECK(colors.pixels[1] == kSnowColor);
+        CHECK(colors.pixels[2] == kSnowColor);
+        CHECK(colors.pixels[3] != kSnowColor);
+    }
+}
+
+TEST_CASE("Лёд различим на рельефе и слое воды без изменения высоты дна и климатических шкал") {
+    World world;
+    world.size = {3, 1};
+    world.terrain.elevation = {.3f, .3f, .1f};
+    world.terrain.samples.resize(3);
+    world.terrain.phenomena.resize(3);
+    world.water = WaterBodies(world.size, world.terrain.elevation);
+    const VisualMap map{world};
+    const MapDisplay heights{.layer = MapLayer::Elevation};
+    const MapDisplay climate{.mode2D = MapMode::Temperature, .climateOpacity = 1.f};
+    const auto floor = paintMap(map, heights);
+    const auto air = paintMap(map, climate);
+    world.terrain.phenomena[0].set(CellPhenomenon::Ice);
+    world.terrain.phenomena[2].set(CellPhenomenon::Ice);
+    CHECK(paintMap(map, heights).pixels == floor.pixels);
+    CHECK(paintMap(map, climate).pixels == air.pixels);
+    for (auto layer : {MapLayer::Terrain, MapLayer::Water}) {
+        for (bool threeD : {false, true}) {
+            const auto colors = paintMap(map, {.layer = layer, .threeD = threeD});
+            REQUIRE(colors.valid());
+            CHECK(colors.pixels[0] == kIceColor);
+            CHECK(colors.pixels[1] != kIceColor);
+            CHECK(colors.pixels[2][0] < colors.pixels[0][0]);
+            CHECK(colors.pixels[2][0] > colors.pixels[1][0]);
+        }
     }
 }
 
@@ -166,7 +198,7 @@ TEST_CASE("На обычной карте биомы различаются пр
     World world;
     world.size = {4, 1};
     world.terrain.elevation.assign(4, .305f);
-    world.terrain.samples = {{}, {.humidityNoise = .2f}, {.temperatureNoise = -.9f},
+    world.terrain.samples = {{}, {.humidityNoise = .2f}, {.temperatureNoise = -.9f, .humidityNoise = .2f},
                              {.temperatureNoise = .8f, .humidityNoise = -.8f}};
     world.water = WaterBodies(world.size, world.terrain.elevation);
     const auto image = paintMap(VisualMap{world}, {});

@@ -157,7 +157,8 @@ Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style, in
 
     if (map.isWater(cell)) {
         const float depth = sea > 0.0f ? map.waterDepthAt(cell) / sea : 0.0f;
-        const auto water = world && !map.isSea(cell) ? sampleGradient(kLake, depth) : sampleGradient(kWater, depth);
+        auto water = world && !map.isSea(cell) ? sampleGradient(kLake, depth) : sampleGradient(kWater, depth);
+        if (world && world->hasIce(cell)) { water = mixRgb(kIceColor, water, .22f * depth); }
         return shaded(water, waterShade(map, cell, style, reach));
     }
 
@@ -165,12 +166,12 @@ Pixel terrainColor(const VisualMap& map, int32_t cell, const MapStyle& style, in
     const float altitude = sea < 1.f ? (height - sea) / (1.f - sea) : 0.f;
     if (!world) { return shaded(sampleGradient(kLand, altitude), shade); }
 
+    if (world->hasSnow(cell)) {
+        // Снег остаётся светлым и на теневом склоне.
+        return shaded(kSnowColor, std::lerp(1.f, shade, .55f));
+    }
     const auto biome = world->biomeAt(cell);
     if (biome == Biome::Mountain) {
-        if (world->hasSnow(cell)) {
-            // Снежная шапка остаётся светлой и на теневом склоне.
-            return shaded(kSnowColor, std::lerp(1.f, shade, .55f));
-        }
         return shaded(sampleGradient(kRock, height), shade);
     }
 
@@ -188,7 +189,9 @@ Pixel waterColor(const VisualMap& map, int32_t cell) {
 
     const float depth = map.waterDepthAt(cell);
     const float weight = depth / (depth + 0.045f);
-    return map.isSea(cell) ? mixRgb(coast, deepSea, weight) : mixRgb(shallowLake, deepLake, weight);
+    const auto water = map.isSea(cell) ? mixRgb(coast, deepSea, weight) : mixRgb(shallowLake, deepLake, weight);
+    const auto* world = map.generatedWorld();
+    return world && world->hasIce(cell) ? mixRgb(kIceColor, water, .22f * weight) : water;
 }
 
 Pixel grayscale(float value) {
@@ -248,6 +251,12 @@ Pixel heatmapColor(MapMode mode, float fraction) {
     return {};
 }
 
+Pixel climateColor(MapMode mode, Climate climate) {
+    const float fraction = mode == MapMode::Humidity ? climate.humidity :
+        (climate.temperature - Climate::minTemperature) / (Climate::maxTemperature - Climate::minTemperature);
+    return heatmapColor(mode, fraction);
+}
+
 int32_t mapPadding(const MapDisplay& display, float seaLevel) {
     if (display.activeLayer() != MapLayer::Terrain) { return 0; }
     return std::max<int32_t>(1, shadowReach(display.style, seaLevel));
@@ -274,10 +283,7 @@ PixelImage paintMap(const VisualMap& map, const MapDisplay& display, MapRegion r
         return paintCells(map, region, previous, [&](int32_t cell) {
             const auto base = terrainColor(map, cell, display.style, reach);
             if (mode == MapMode::Normal || display.climateOpacity <= 0.f) { return base; }
-            const auto climate = world->climateAt(cell);
-            const float fraction = mode == MapMode::Humidity ? climate.humidity :
-                (climate.temperature - Climate::minTemperature) / (Climate::maxTemperature - Climate::minTemperature);
-            return mixRgb(base, heatmapColor(mode, fraction), display.climateOpacity);
+            return mixRgb(base, climateColor(mode, world->climateAt(cell)), display.climateOpacity);
         });
     }
     case MapLayer::Water:
