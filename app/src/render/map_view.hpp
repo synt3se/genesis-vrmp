@@ -72,6 +72,7 @@ private:
 
     OrbitCamera orbit_;
     TerrainFrame frame_;
+    PixelImage previewColors_;
     TexturePtr preview_;
     bool frameDirty_ = true;
     bool frameWireframe_ = false;

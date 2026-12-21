@@ -107,7 +107,7 @@ bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const 
     }
     if (request) {
         if (!cache_) { cache_.emplace(); }
-        // Пока открыто 3D, не пересчитываем скрытое окно с запасом.
+        previewColors_ = {};
         pending2D_ = *request;
         repaint_ = true;
     } else {
@@ -187,6 +187,8 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
         painted_ = next;
         repaint_ = true;
     }
+    // Для 3D нужны данные этого же окна, но своя текстура без полей прокрутки.
+    if (display.threeD) { return true; }
     // При уменьшении текстуры SDL может пропустить целый ряд пикселей ручья.
     const bool downsampled = scale == kGroundScale && camera_.zoom < scale;
     if (!repaint_ && resources2D_ == display.showResources() && settlements2D_ == display.showSettlements() &&
@@ -222,30 +224,53 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
 }
 
 VisualMap MapView::activeMap(const VisualMap& base) const {
-    return cache_ && !threeD_ ? VisualMap{window_} : base;
+    return cache_ ? VisualMap{window_} : base;
 }
 
-bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display) {
-    threeD_ = display.threeD;
+bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& base, const MapDisplay& display) {
     if (viewport_.w < 1 || viewport_.h < 1) { return true; }
+    if (display.threeD && !threeD_ && cache_) {
+        // При входе показываем весь участок под 2D-камерой. Угол обзора сохраняем.
+        orbit_.zoom = 1.f;
+        orbit_.offsetX = orbit_.offsetY = 0.f;
+        previewColors_ = {};
+        frameDirty_ = true;
+    }
+    threeD_ = display.threeD;
     if (!threeD_) { return !cache_ || prepareWindow(renderer, display); }
-    const bool resources = map.generatedWorld() && display.showResources();
-    const bool settlements = map.generatedWorld() && display.showSettlements();
+    const bool resources = base.generatedWorld() && display.showResources();
+    const bool settlements = base.generatedWorld() && display.showSettlements();
     if (!frameDirty_ && frameWireframe_ == display.wireframe && resources3D_ == resources &&
         settlements3D_ == settlements) { return true; }
 
-    if (display.layer == MapLayer::Terrain && assets_.hasAtlas() && !ground_.valid()) {
-        ground_ = paintTerrain(map, display, {0, 0, map.width, map.height}, assets_, kGroundScale);
+    if (cache_ && !previewColors_.valid() && !prepareWindow(renderer, display)) { return false; }
+    const auto map = activeMap(base);
+    MapRegion region{0, 0, map.width, map.height};
+    if (cache_) {
+        const auto area = visibleCells(camera_, viewport_);
+        region = {area.x - window_.origin.x, area.y - window_.origin.y, area.w, area.h};
+        if (!previewColors_.valid()) {
+            ground_ = {};
+            previewColors_ = paintMap(map, display, region);
+        }
     }
-    auto frame = renderTerrain3D(map, colors_, display, orbit_, static_cast<int>(viewport_.w),
-                                 static_cast<int>(viewport_.h), ground_.valid() ? &ground_ : nullptr);
+    if (display.layer == MapLayer::Terrain && assets_.hasAtlas() && !ground_.valid()) {
+        ground_ = paintTerrain(map, display, region, assets_, terrainScale3D(region));
+    }
+    const auto& colors = cache_ ? previewColors_ : colors_;
+    auto frame = renderTerrain3D(map, colors, display, orbit_, static_cast<int>(viewport_.w),
+                                 static_cast<int>(viewport_.h), ground_.valid() ? &ground_ : nullptr, region);
     labels3D_.clear();
     if (resources) {
         // Буфер выбора уже учитывает берег и участки, скрытые за склонами.
-        const auto mask = resourceMask(*map.generatedWorld(), {0, 0, map.width, map.height});
+        const auto mask = resourceMask(*map.generatedWorld(), region);
         std::vector<Resource> visible(frame.cells.size());
         for (std::size_t i = 0; i < frame.cells.size(); ++i) {
-            if (frame.cells[i] >= 0) { visible[i] = mask[frame.cells[i]]; }
+            const int cell = frame.cells[i];
+            if (cell < 0) { continue; }
+            const int x = cellX(cell, map.width) - region.x;
+            const int y = cellY(cell, map.width) - region.y;
+            visible[i] = mask[idx(x, y, region.width)];
         }
         labels3D_ = paintResources(frame.image, {frame.image.width, frame.image.height}, visible, frame.overlayPixels);
     }
@@ -356,6 +381,7 @@ void MapView::zoom(const SDL_MouseWheelEvent& wheel) {
 void MapView::setViewport(const SDL_FRect& area) {
     if (SDL_RectsEqualFloat(&area, &viewport_)) { return; }
     viewport_ = area;
+    if (cache_ && threeD_) { previewColors_ = {}; }
     frameDirty_ = true;
     if (autoFit_) {
         fit();
@@ -397,6 +423,10 @@ std::optional<SDL_Point> MapView::cellAt(SDL_FPoint point) const {
     if (frameDirty_) { return {}; }
     const auto cell = frame_.pick(static_cast<int>(point.x - viewport_.x), static_cast<int>(point.y - viewport_.y));
     if (cell < 0) { return {}; }
+    if (cache_) {
+        return SDL_Point{window_.origin.x + cellX(cell, window_.size.width),
+                         window_.origin.y + cellY(cell, window_.size.width)};
+    }
     return SDL_Point{cellX(cell, colors_.width), cellY(cell, colors_.width)};
 }
 
@@ -407,8 +437,9 @@ void MapView::selectCell(std::optional<SDL_Point> cell) {
 
 int32_t MapView::localIndex(std::optional<SDL_Point> cell) const {
     if (!cell) { return -1; }
-    if (cache_ && !threeD_) {
-        if (!SDL_PointInRect(&*cell, &painted_)) { return -1; }
+    if (cache_) {
+        const auto bounds = threeD_ ? visibleCells(camera_, viewport_) : painted_;
+        if (!SDL_PointInRect(&*cell, &bounds)) { return -1; }
         return idx(cell->x - window_.origin.x, cell->y - window_.origin.y, window_.size.width);
     }
     return inBounds(cell->x, cell->y, colors_.width, colors_.height) ? idx(cell->x, cell->y, colors_.width) : -1;
