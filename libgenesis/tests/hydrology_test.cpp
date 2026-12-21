@@ -170,6 +170,45 @@ TEST_CASE("Пустыню пересекает только полноводна
     for (int y = 220; y < size.height; ++y) { REQUIRE(world.hydro.isRiver(cell(y))); }
 }
 
+TEST_CASE("Изменение температуры открывает и закрывает русло через пустыню при прежнем стоке") {
+    auto build = buildHydrology;
+    SUBCASE("Конечная карта") {}
+    SUBCASE("Прокручиваемая карта") { build = buildScrollingHydrology; }
+
+    // У крутого истока хватает притока для обычной реки, но не для прохода через пустыню.
+    constexpr GridSize size{3, 24};
+    const auto middle = [](int y) { return idx(1, y, 3); };
+    std::vector<float> heights(size.area(), 1.f);
+    for (int y = 1; y < 23; ++y) {
+        heights[middle(y)] = .56f - .01f * y - (y >= 8 ? .12f : 0.f);
+    }
+    heights[middle(23)] = 0.f;
+    auto world = drain(size, std::move(heights), 1.f);
+    const int crossing = middle(18);
+    world.terrain.samples[crossing].humidityNoise = -.5f;
+    build(world);
+    const auto original = world.hydro;
+    REQUIRE(original.isRiver(crossing));
+    const auto* order = world.hydro.order.data();
+    for (const float base : {40.f, Climate::defaultBaseTemperature}) {
+        applyTemperatures(world.terrain, base, 0.f, *world.water.level());
+        const bool desert = world.biomeAt(crossing) == Biome::Desert;
+        REQUIRE(desert == (base == 40.f));
+        refreshRiverChannels(world);
+        CHECK(world.hydro.isRiver(crossing) == !desert);
+        CHECK(world.hydro.order.data() == order);
+        CHECK(world.hydro.order == original.order);
+        CHECK(world.hydro.downstream == original.downstream);
+        CHECK(world.hydro.flow == original.flow);
+
+        auto fresh = world;
+        build(fresh);
+        CHECK(world.hydro.channel == fresh.hydro.channel);
+        CHECK(world.hydro.rivers == fresh.hydro.rivers);
+    }
+    CHECK(world.hydro.rivers == original.rivers);
+}
+
 TEST_CASE("Осадки из влажности доходят до выходов, а ширина русла учитывает весь приток") {
     const auto world = generatedWorld({}, 7);
     const auto& hydro = world.hydro;

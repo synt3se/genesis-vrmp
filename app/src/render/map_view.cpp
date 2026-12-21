@@ -107,14 +107,8 @@ bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const 
     }
     if (request) {
         if (!cache_) { cache_.emplace(); }
-        if (cache_->configure(request->seed, request->spec.terrain, painted_.w ? &window_ : nullptr)) {
-            painted_ = {};
-            if (request->seed != window_.seed) {
-                window_ = {};
-                windowColors_ = {};
-                texture_.reset();
-            }
-        }
+        // Пока открыто 3D, не пересчитываем скрытое окно с запасом.
+        pending2D_ = *request;
         repaint_ = true;
     } else {
         const MapRegion region{0, 0, map.width, map.height};
@@ -148,7 +142,22 @@ bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const 
     return true;
 }
 
+void MapView::updateCache() {
+    if (!pending2D_) { return; }
+    const auto& request = *pending2D_;
+    if (cache_->configure(request.seed, request.spec.terrain, painted_.w ? &window_ : nullptr, kMapPadding)) {
+        painted_ = {};
+        if (request.seed != window_.seed) {
+            window_ = {};
+            windowColors_ = {};
+            texture_.reset();
+        }
+    }
+    pending2D_.reset();
+}
+
 bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
+    updateCache();
     const auto visible = visibleCells(camera_, viewport_);
     const bool terrain = display.activeLayer() == MapLayer::Terrain &&
                          (display.activeMode() == MapMode::Normal || display.climateOpacity < 1.f);
@@ -424,11 +433,14 @@ void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display, con
         const auto layer = display.activeLayer();
         const bool needsNeighbors = layer == MapLayer::Terrain || layer == MapLayer::Water;
         if (cache_ && needsNeighbors) {
-            World start;
-            const MapRegion crop{kSeaSpan, kSeaSpan, colors_.width, colors_.height};
-            const GridSize size{crop.width + 2 * kSeaSpan, crop.height + 2 * kSeaSpan};
-            if (!cache_->assembleLandscape({-kSeaSpan, -kSeaSpan}, size, start)) { return; }
-            const VisualMap map{start};
+            updateCache();
+            const bool covered = painted_.w && window_.origin.x <= -kSeaSpan && window_.origin.y <= -kSeaSpan &&
+                window_.origin.x + window_.size.width >= colors_.width + kSeaSpan &&
+                window_.origin.y + window_.size.height >= colors_.height + kSeaSpan;
+            const World* start = covered ? &window_ : cache_->minimap({colors_.width, colors_.height});
+            if (!start) { return; }
+            const MapRegion crop{-start->origin.x, -start->origin.y, colors_.width, colors_.height};
+            const VisualMap map{*start};
             auto image = paintMap(map, display, crop);
             paintRivers(image, map, display, crop);
             if (!upload(renderer, minimap_, image)) { return; }

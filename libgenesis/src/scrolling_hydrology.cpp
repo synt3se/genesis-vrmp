@@ -21,24 +21,12 @@ static_assert(1 + kFloodSteps + 1 + kFlowSteps + 2 <= kRiverPadding);
 void floodFromOutlets(World& world) {
     const auto size = world.size;
     auto& hydro = world.hydro;
+    initializeFlood(world, true);
     auto& surface = hydro.flow;
-    hydro.downstream.assign(size.area(), -1);
-    surface.assign(size.area(), std::numeric_limits<double>::infinity());
     auto& pending = hydro.channel;
-    pending.assign(size.area(), 0);
     std::vector<int32_t> front, next;
     for (int32_t cell = 0; cell < size.area(); ++cell) {
-        if (world.isWater(cell)) {
-            hydro.downstream[cell] = kWaterOutlet;
-            surface[cell] = *world.water.level();
-            if (std::ranges::any_of(neighbors8(size, cell), [&](int32_t n) {
-                return n >= 0 && !world.isWater(n);
-            })) { front.push_back(cell); }
-        } else if (drainsIntoGround(world, cell)) {
-            hydro.downstream[cell] = kInlandSink;
-            surface[cell] = world.terrain.elevation[cell];
-            front.push_back(cell);
-        }
+        if (pending[cell]) { front.push_back(cell); }
     }
 
     // Улучшение пути через более низкий перевал может прийти позже первой волны.
@@ -88,7 +76,7 @@ void buildScrollingHydrology(World& world) {
     // От устьев идём вверх по притокам. У каждой клетки ровно один выход,
     // поэтому она попадает в очередь единожды. Ограничение относится ко всему
     // пути до водоёма или до впадины.
-    std::vector<int32_t> order;
+    auto& order = hydro.order;
     for (int32_t i = 0; i < size.area(); ++i) {
         if (downstream[i] == kInlandSink) { order.push_back(i); }
     }
@@ -110,10 +98,12 @@ void buildScrollingHydrology(World& world) {
     }
     // Удаляем направления вне водосбора, по которым поток не передаётся.
     for (auto cell : order) { included[cell] = 1; }
-    for (int32_t i = 0; i < size.area(); ++i) {
-        if (!included[i] && downstream[i] >= 0) { downstream[i] = -1; }
-    }
-    accumulateFlow(world, order);
+    forCellRanges(downstream.size(), [&](std::size_t begin, std::size_t end) {
+        for (auto i = begin; i < end; ++i) {
+            if (!included[i] && downstream[i] >= 0) { downstream[i] = -1; }
+        }
+    });
+    accumulateFlow(world);
 }
 
 } // namespace genesis

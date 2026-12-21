@@ -14,47 +14,44 @@ int32_t tileStart(int32_t coordinate) {
     return coordinate - coordinate % side - (coordinate % side < 0 ? side : 0);
 }
 
+bool sameHeights(const TerrainSettings& a, const TerrainSettings& b) {
+    return a.sameReliefNoise(b) && a.splines == b.splines;
+}
+
 } // namespace
 
 TerrainCache::TerrainCache(std::size_t capacity) : capacity_(std::max<std::size_t>(1, capacity)) {
     request_.spec.width = request_.spec.height = tileSide;
 }
 
-bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, World* window) {
-    if (seed != request_.seed || !settings.sameNoise(request_.spec.terrain)) {
+bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, World* window, int32_t padding) {
+    const auto& before = request_.spec.terrain;
+    bool rebuild = true;
+    if (seed != request_.seed) {
         tiles_.clear();
         recent_.clear();
-    } else if (settings.splines != request_.spec.terrain.splines) {
-        // При перетаскивании узла пересчитаем только запрошенные блоки.
-        for (auto& [key, tile] : tiles_) { tile.heightsDirty = true; }
-    } else if (settings.baseTemperature == request_.spec.terrain.baseTemperature) {
-        if (settings.seasonalOffset == request_.spec.terrain.seasonalOffset) { return false; }
-        if (window && !window->terrain.samples.empty()) {
-            request_.spec.terrain.seasonalOffset = settings.seasonalOffset;
-            applyTemperatures(window->terrain, settings.baseTemperature, settings.seasonalOffset,
-                              settings.splines.coastHeight());
-            return false;
-        }
+        start_ = {};
+    } else if (settings == before) {
+        return false;
+    } else if (window && window->seed == seed && !window->terrain.samples.empty() && sameHeights(before, settings)) {
+        updateClimate(*window, before, settings, padding);
+        rebuild = false;
     }
     request_.seed = seed;
     request_.spec.terrain = settings;
-    return true;
+    return rebuild;
 }
 
 const Terrain* TerrainCache::tile(Key key) {
+    const auto& settings = request_.spec.terrain;
     if (auto found = tiles_.find(key); found != tiles_.end()) {
         auto& cached = found->second;
         recent_.splice(recent_.begin(), recent_, cached.position);
-        const auto& settings = request_.spec.terrain;
-        if (cached.heightsDirty) {
-            cached.terrain.baseTemperature = settings.baseTemperature;
-            cached.terrain.seasonalOffset = settings.seasonalOffset;
-            applyTerrainSplines(cached.terrain, settings.splines);
-            cached.heightsDirty = false;
-        } else if (cached.terrain.baseTemperature != settings.baseTemperature ||
-                   cached.terrain.seasonalOffset != settings.seasonalOffset) {
-            applyTemperatures(cached.terrain, settings.baseTemperature, settings.seasonalOffset,
-                              settings.splines.coastHeight());
+        // Пока блок лежал за пределами окна, могли измениться несколько независимых полей.
+        if (cached.settings != settings) {
+            updateTerrainRegion(cached.terrain, {key.first, key.second}, {tileSide, tileSide},
+                                request_.seed, cached.settings, settings);
+            cached.settings = settings;
         }
         return &cached.terrain;
     }
@@ -68,7 +65,7 @@ const Terrain* TerrainCache::tile(Key key) {
     }
     recent_.push_front(key);
     ++generated_;
-    return &tiles_.emplace(key, Tile{std::move(terrain), recent_.begin()}).first->second.terrain;
+    return &tiles_.emplace(key, Tile{std::move(terrain), recent_.begin(), settings}).first->second.terrain;
 }
 
 bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& world) {
@@ -88,6 +85,7 @@ bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& wo
     terrain.seasonalOffset = request_.spec.terrain.seasonalOffset;
     terrain.samples.resize(size.area());
     terrain.elevation.resize(size.area());
+    terrain.climate.resize(size.area());
     terrain.phenomena.resize(size.area());
     const int32_t right = origin.x + size.width, bottom = origin.y + size.height;
     for (int32_t y = tileStart(origin.y); y < bottom; y += tileSide) {
@@ -101,16 +99,34 @@ bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& wo
                 const auto dst = idx(left - origin.x, row - origin.y, size.width);
                 std::copy_n(part->samples.begin() + src, count, terrain.samples.begin() + dst);
                 std::copy_n(part->elevation.begin() + src, count, terrain.elevation.begin() + dst);
+                std::copy_n(part->climate.begin() + src, count, terrain.climate.begin() + dst);
                 std::copy_n(part->phenomena.begin() + src, count, terrain.phenomena.begin() + dst);
             }
         }
     }
     world.water = WaterBodies(size, terrain.elevation, request_.spec.terrain.splines, kSeaSpan);
+    cacheLandCover(world);
     static_assert(kSeaSpan >= kRiverPadding);
     buildScrollingHydrology(world);
     world.settlements.clear();
     world.roads.clear();
     return true;
+}
+
+const World* TerrainCache::minimap(GridSize area) {
+    if (!limits::side.contains(area.width) || !limits::side.contains(area.height)) { return nullptr; }
+    const GridSize size{area.width + 2 * kSeaSpan, area.height + 2 * kSeaSpan};
+    const auto& settings = request_.spec.terrain;
+    if (start_.size.width != size.width || start_.size.height != size.height || !sameHeights(startSettings_, settings)) {
+        if (!assembleLandscape({-kSeaSpan, -kSeaSpan}, size, start_)) {
+            start_ = {};
+            return nullptr;
+        }
+    } else if (startSettings_ != settings) {
+        updateClimate(start_, startSettings_, settings, std::nullopt);
+    }
+    startSettings_ = settings;
+    return &start_;
 }
 
 bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world, int32_t padding) {

@@ -38,6 +38,10 @@ struct Terrain {
     std::vector<CellPhenomena> phenomena;
     float baseTemperature = Climate::defaultBaseTemperature;
     float seasonalOffset = 0.f;
+    std::vector<Climate> climate; // До сезонной поправки.
+    // Эти два слоя заполняются после определения берегов всего участка.
+    std::vector<Biome> biomes;
+    std::vector<Resource> potentialResources;
 };
 
 struct World {

@@ -25,6 +25,9 @@ struct Hydrology {
     std::vector<double> flow;
     std::vector<uint8_t> channel;
     std::vector<RiverSegment> rivers;
+    // Суша в пределах водосбора, от выходов к истокам. Порядок обхода
+    // сохраняется для повторного выделения русел при смене температуры.
+    std::vector<int32_t> order;
 
     [[nodiscard]] bool isRiver(int32_t cell) const {
         return cell >= 0 && static_cast<std::size_t>(cell) < channel.size() && channel[cell] != 0;
@@ -37,5 +40,9 @@ struct Hydrology {
 
 // Конечная карта с готовыми высотами, климатическими шумами и водоёмами.
 void buildHydrology(World& world);
+
+// После изменения температуры генерации границы пустынь могут сдвинуться.
+// Высоты, водоёмы и влажность должны совпадать с расчётом стока.
+void refreshRiverChannels(World& world);
 
 } // namespace genesis

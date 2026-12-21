@@ -9,6 +9,34 @@
 #include "visual_map.hpp"
 
 namespace genesis {
+namespace {
+
+void checkLandscape(const World& world, const World& fresh) {
+    REQUIRE(world.origin == fresh.origin);
+    REQUIRE(world.size.width == fresh.size.width);
+    REQUIRE(world.size.height == fresh.size.height);
+    CHECK(world.terrain.samples == fresh.terrain.samples);
+    CHECK(world.terrain.elevation == fresh.terrain.elevation);
+    CHECK(world.terrain.climate == fresh.terrain.climate);
+    CHECK(world.terrain.phenomena == fresh.terrain.phenomena);
+    CHECK(world.water.level() == fresh.water.level());
+    CHECK(world.hydro.order == fresh.hydro.order);
+    CHECK(world.hydro.downstream == fresh.hydro.downstream);
+    CHECK(world.hydro.flow == fresh.hydro.flow);
+    CHECK(world.hydro.channel == fresh.hydro.channel);
+    CHECK(world.hydro.rivers == fresh.hydro.rivers);
+    CHECK(world.settlements == fresh.settlements);
+    CHECK(world.roads == fresh.roads);
+    for (int i = 0; i < world.size.area(); ++i) {
+        if (world.water.at(i) != fresh.water.at(i) || world.climateAt(i) != fresh.climateAt(i) ||
+            world.biomeAt(i) != fresh.biomeAt(i) || world.resourceAt(i) != fresh.resourceAt(i) ||
+            world.potentialResourceAt(i) != fresh.potentialResourceAt(i)) {
+            FAIL("Отличие от новой сборки в клетке " << i);
+        }
+    }
+}
+
+} // namespace
 
 TEST_CASE("Сдвиг окна через границу районов и смена сезона сохраняют поселения, дороги и мосты") {
     TerrainCache cache;
@@ -54,6 +82,40 @@ TEST_CASE("Миниатюра сохраняет рельеф и реки без
     CHECK(world.hydro.channel == channels);
     CHECK(world.settlements.empty());
     CHECK(world.roads.empty());
+}
+
+TEST_CASE("Миниатюра обновляет климат даже после вытеснения исходных блоков") {
+    TerrainCache cache(1);
+    cache.configure(42, {});
+    constexpr GridSize area{64, 64};
+    const auto* start = cache.minimap(area);
+    REQUIRE(start);
+    const auto generated = cache.generatedTiles();
+    const auto* heights = start->terrain.elevation.data();
+    REQUIRE(cache.minimap(area) == start);
+    // Пока миниатюра скрыта, изменились оба параметра температуры и масштаб влажности.
+    TerrainSettings settings{.baseTemperature = 6.f};
+    cache.configure(42, settings);
+    settings.seasonalOffset = -34.f;
+    settings.humidityScale = 512.f;
+    cache.configure(42, settings);
+    start = cache.minimap(area);
+    REQUIRE(start);
+    CHECK(start->terrain.elevation.data() == heights);
+    CHECK(cache.generatedTiles() == generated);
+    CHECK(start->settlements.empty());
+    CHECK(start->roads.empty());
+    World fresh;
+    TerrainCache reference;
+    reference.configure(42, settings);
+    REQUIRE(reference.assembleLandscape({-kSeaSpan, -kSeaSpan}, {64 + 2 * kSeaSpan, 64 + 2 * kSeaSpan}, fresh));
+    checkLandscape(*start, fresh);
+
+    cache.configure(43, settings);
+    start = cache.minimap(area);
+    REQUIRE(start);
+    CHECK(start->seed == 43);
+    CHECK(start->terrain.samples != fresh.terrain.samples);
 }
 
 TEST_CASE("Прокрутка сохраняет сток, притоки и русла на общей части карты") {
@@ -194,7 +256,7 @@ TEST_CASE("Кэш обновляет снежный покров при изме
     CHECK(world.terrain.phenomena != original);
 }
 
-TEST_CASE("Изменения сплайнов используют шумы, смена seed или масштаба удаляет старые блоки") {
+TEST_CASE("Изменения сплайнов и масштабов сохраняют блоки, смена seed очищает кэш") {
     TerrainCache cache;
     TerrainSettings settings;
     cache.configure(42, settings);
@@ -225,13 +287,15 @@ TEST_CASE("Изменения сплайнов используют шумы, с
     CHECK(cache.generatedTiles() == 4);
     settings.erosionScale = 1024;
     CHECK(cache.configure(43, settings));
-    CHECK(cache.size() == 0);
+    CHECK(cache.size() == 2);
     REQUIRE(cache.assemble({-64, 0}, {128, 64}, world));
+    CHECK(cache.generatedTiles() == 4);
     Terrain expected;
     REQUIRE_FALSE(generateTerrainRegion({.spec = {.width = 128, .height = 64, .terrain = settings},
                                          .seed = 43, .origin = {-64, 0}}, expected));
     CHECK(world.terrain.elevation == expected.elevation);
     CHECK(world.terrain.samples == expected.samples);
+    CHECK(world.terrain.climate == expected.climate);
 }
 
 TEST_CASE("При заполнении кэша вытесняется давно не использованный блок") {
@@ -253,7 +317,7 @@ TEST_CASE("При заполнении кэша вытесняется давн�
     CHECK_FALSE(cache.assemble({limits::cellCoordinate.max, 0}, {2, 1}, world));
 }
 
-TEST_CASE("Кэш сохраняет климат при прокрутке и сбрасывает шумы при смене масштаба климата") {
+TEST_CASE("Смена масштаба климата обновляет сохранённые блоки без повторной генерации") {
     TerrainCache cache;
     TerrainSettings settings;
     cache.configure(42, settings);
@@ -270,10 +334,61 @@ TEST_CASE("Кэш сохраняет климат при прокрутке и �
     SUBCASE("Температура") { settings.temperatureScale = 1024.f; }
     SUBCASE("Влажность") { settings.humidityScale = 512.f; }
     CHECK(cache.configure(42, settings));
-    CHECK(cache.size() == 0);
+    CHECK(cache.size() == generated);
     REQUIRE(cache.assemble(first.origin, first.size, second));
+    CHECK(cache.generatedTiles() == generated);
     CHECK(first.terrain.elevation == second.terrain.elevation);
     CHECK(first.terrain.samples != second.terrain.samples);
+}
+
+TEST_CASE("Изменения климата обновляют собранное окно и отложенные блоки при прокрутке") {
+    TerrainCache cache;
+    TerrainSettings settings;
+    cache.configure(42, settings);
+    // Окно пересекает начало координат и границу точности шума при x = 256.
+    constexpr GridOrigin origin{-7, -9};
+    constexpr GridSize size{271, 155};
+    constexpr int pad = 10;
+    World world;
+    REQUIRE(cache.assemble(origin, size, world, pad));
+    const auto generated = cache.generatedTiles();
+    const auto* heights = world.terrain.elevation.data();
+    const auto* samples = world.terrain.samples.data();
+    const auto flow = world.hydro.flow;
+    const auto order = world.hydro.order;
+    const auto compare = [&] {
+        TerrainCache reference;
+        reference.configure(42, settings);
+        World fresh;
+        REQUIRE(reference.assemble(origin, size, fresh, pad));
+        checkLandscape(world, fresh);
+        CHECK(cache.generatedTiles() == generated);
+    };
+    const auto update = [&] {
+        REQUIRE_FALSE(cache.configure(42, settings, &world, pad));
+        CHECK(world.terrain.elevation.data() == heights);
+        CHECK(world.terrain.samples.data() == samples);
+        compare();
+    };
+    settings.baseTemperature = 6.f;
+    update();
+    settings.temperatureScale = 1024.f;
+    settings.seasonalOffset = -34.f;
+    update();
+    CHECK(world.hydro.flow == flow);
+    CHECK(world.hydro.order == order);
+    settings.humidityScale = 512.f;
+    update();
+    CHECK(world.hydro.flow != flow);
+
+    // Один блок догоняет изменения сразу, остальные — после правки рельефа.
+    REQUIRE(cache.assemble({}, {64, 64}, world));
+    settings.splines.setHeight(3, 0, 0, .28f);
+    settings.erosionBias = .15f;
+    settings.seasonalOffset = 0.f;
+    REQUIRE(cache.configure(42, settings, &world));
+    REQUIRE(cache.assemble(origin, size, world, pad));
+    compare();
 }
 
 TEST_CASE("Базовая температура обновляет снег и лёд в отложенных блоках без пересоздания рельефа") {

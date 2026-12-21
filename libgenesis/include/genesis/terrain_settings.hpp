@@ -17,10 +17,13 @@ struct TerrainSettings {
     float baseTemperature = Climate::defaultBaseTemperature; // °C на уровне воды при нулевом шуме.
     float seasonalOffset = 0.f; // Поправка к местной температуре после генерации, °C.
 
-    [[nodiscard]] bool sameNoise(const TerrainSettings& other) const {
+    [[nodiscard]] bool sameReliefNoise(const TerrainSettings& other) const {
         return continentalnessScale == other.continentalnessScale && erosionScale == other.erosionScale &&
-               peaksValleysScale == other.peaksValleysScale && erosionBias == other.erosionBias &&
-               temperatureScale == other.temperatureScale && humidityScale == other.humidityScale;
+               peaksValleysScale == other.peaksValleysScale && erosionBias == other.erosionBias;
+    }
+
+    [[nodiscard]] bool sameNoise(const TerrainSettings& other) const {
+        return sameReliefNoise(other) && temperatureScale == other.temperatureScale && humidityScale == other.humidityScale;
     }
 
     bool operator==(const TerrainSettings&) const = default;

@@ -26,11 +26,13 @@ public:
     TerrainCache(const TerrainCache&) = delete;
     TerrainCache& operator=(const TerrainCache&) = delete;
 
-    // Возвращает true, если нужно собрать окно заново. Смена сезона
-    // обновляет покров готового окна без пересчёта рек и дорог.
-    bool configure(uint64_t seed, const TerrainSettings& settings, World* window = nullptr);
+    // Возвращает true, если нужно собрать окно заново. Для текущего окна
+    // передаём тот же запас, что при assemble, чтобы сохранить охват дорог.
+    bool configure(uint64_t seed, const TerrainSettings& settings, World* window = nullptr, int32_t padding = 0);
     // Для миниатюры достаточно рельефа, водоёмов и русел.
     [[nodiscard]] bool assembleLandscape(GridOrigin origin, GridSize size, World& world);
+    // Начальный участок с запасом kSeaSpan. Обновляется только при показе миниатюры.
+    [[nodiscard]] const World* minimap(GridSize area);
     // Для дорог учитываем только районы, затрагивающие изображение внутри запаса.
     [[nodiscard]] bool assemble(GridOrigin origin, GridSize size, World& world, int32_t padding = 0);
 
@@ -42,7 +44,7 @@ private:
     struct Tile {
         Terrain terrain;
         std::list<Key>::iterator position;
-        bool heightsDirty = false;
+        TerrainSettings settings;
     };
 
     const Terrain* tile(Key key);
@@ -52,6 +54,8 @@ private:
     std::size_t generated_ = 0;
     std::list<Key> recent_;
     std::map<Key, Tile> tiles_;
+    World start_;
+    TerrainSettings startSettings_;
 };
 
 } // namespace genesis

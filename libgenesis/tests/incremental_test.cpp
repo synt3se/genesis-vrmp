@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <array>
+#include <future>
 #include <initializer_list>
 #include <utility>
 
@@ -30,6 +32,10 @@ void checkFresh(const WorldGenerator& generator) {
     CHECK(world.terrain.elevation == expected.terrain.elevation);
     CHECK(world.terrain.samples == expected.terrain.samples);
     CHECK(world.terrain.phenomena == expected.terrain.phenomena);
+    CHECK(world.terrain.climate == expected.terrain.climate);
+    CHECK(world.terrain.biomes == expected.terrain.biomes);
+    CHECK(world.terrain.potentialResources == expected.terrain.potentialResources);
+    CHECK(world.hydro.order == expected.hydro.order);
     CHECK(world.water.level() == expected.water.level());
     CHECK(world.hydro.downstream == expected.hydro.downstream);
     CHECK(world.hydro.flow == expected.hydro.flow);
@@ -48,7 +54,7 @@ TEST_CASE("Первый запрос, перенос генератора и о�
     WorldGenerator generator;
     CHECK(generator.changes().empty());
     REQUIRE_FALSE(generator.generateTerrain());
-    checkChanges(generator, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
     const auto* samples = generator.world().terrain.samples.data();
 
     WorldGenerator moved = std::move(generator);
@@ -56,7 +62,7 @@ TEST_CASE("Первый запрос, перенос генератора и о�
     auto invalid = moved.request();
     invalid.spec.width = 0;
     REQUIRE(moved.generate(invalid));
-    checkChanges(moved, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(moved, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
     CHECK(moved.changed(S::Water));
     checkFresh(moved);
 
@@ -72,16 +78,15 @@ TEST_CASE("Смена параметра шума обновляет релье�
     WorldGenerator generator;
     GenerationRequest request{.seed = 42};
     REQUIRE_FALSE(generator.generateTerrain(request));
-    checkChanges(generator, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
 
     auto& terrain = request.spec.terrain;
     SUBCASE("Континентальность") { terrain.continentalnessScale = limits::continentalnessScale.min; }
     SUBCASE("Эрозия") { terrain.erosionScale = limits::erosionScale.max; }
     SUBCASE("Пики и долины") { terrain.peaksValleysScale = limits::peaksValleysScale.min; }
     SUBCASE("Смещение эрозии") { terrain.erosionBias = limits::erosionBias.max; }
-    SUBCASE("Влажность") { terrain.humidityScale = limits::humidityScale.min; }
     REQUIRE_FALSE(generator.update(request));
-    checkChanges(generator, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
     checkFresh(generator);
 
     const auto* heights = generator.world().terrain.elevation.data();
@@ -102,7 +107,12 @@ TEST_CASE("Базовая температура меняет климат бе�
         CAPTURE(base);
         request.spec.terrain.baseTemperature = base;
         REQUIRE_FALSE(generator.update(request));
-        checkChanges(generator, {S::Terrain, S::Hydrology, S::Settlements, S::Roads});
+        CHECK(generator.changed(S::Climate));
+        CHECK(generator.changed(S::Surface));
+        CHECK_FALSE(generator.changed(S::Terrain));
+        CHECK_FALSE(generator.changed(S::Water));
+        CHECK_FALSE(generator.changed(S::Drainage));
+        if (base == 40.f) { CHECK(generator.changed(S::Hydrology)); }
         checkFresh(generator);
         CHECK(world.terrain.samples == original.terrain.samples);
         CHECK(world.terrain.elevation == original.terrain.elevation);
@@ -143,6 +153,83 @@ TEST_CASE("Базовая температура меняет климат бе�
     checkFresh(generator);
 }
 
+TEST_CASE("Масштабы климата сохраняют рельеф, а сток зависит только от влажности") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 42, .origin = {207, -72}};
+    REQUIRE_FALSE(generator.update(request));
+    const auto& world = generator.world();
+    const auto* heights = world.terrain.elevation.data();
+    const auto* samples = world.terrain.samples.data();
+    const auto* climate = world.terrain.climate.data();
+    const auto* order = world.hydro.order.data();
+    const auto original = world;
+    REQUIRE(world.terrain.climate.size() == world.terrain.samples.size());
+    REQUIRE(world.terrain.biomes.size() == world.terrain.samples.size());
+    REQUIRE(world.terrain.potentialResources.size() == world.terrain.samples.size());
+
+    auto& settings = request.spec.terrain;
+    settings.temperatureScale = 1024.f;
+    settings.seasonalOffset = -25.f;
+    REQUIRE_FALSE(generator.update(request));
+    CHECK_FALSE(generator.changed(S::Terrain));
+    CHECK_FALSE(generator.changed(S::Water));
+    CHECK_FALSE(generator.changed(S::Drainage));
+    CHECK(generator.changed(S::Climate));
+    CHECK(world.hydro.order.data() == order);
+    CHECK(world.hydro.flow == original.hydro.flow);
+    CHECK(world.hydro.downstream == original.hydro.downstream);
+    CHECK(world.terrain.climate != original.terrain.climate);
+    checkFresh(generator);
+
+    settings.humidityScale = 512.f;
+    settings.baseTemperature = 8.f;
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Climate, S::Surface, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
+    CHECK(world.hydro.flow != original.hydro.flow);
+    CHECK(world.terrain.elevation.data() == heights);
+    CHECK(world.terrain.samples.data() == samples);
+    CHECK(world.terrain.climate.data() == climate);
+    CHECK(world.terrain.elevation == original.terrain.elevation);
+    checkFresh(generator);
+}
+
+TEST_CASE("Если меняется лишь вид леса и снежный покров, связи и русла остаются на месте") {
+    WorldGenerator generator;
+    GenerationRequest request{.seed = 42};
+    request.spec.terrain.baseTemperature = -20.f;
+    REQUIRE_FALSE(generator.update(request));
+    request.spec.terrain.baseTemperature = -19.f;
+    REQUIRE_FALSE(generator.update(request));
+    checkChanges(generator, {S::Climate, S::Surface});
+    checkFresh(generator);
+}
+
+TEST_CASE("Параллельные обновления независимых карт не смешивают кэши клеток") {
+    std::array<WorldGenerator, 4> generators;
+    std::array<std::future<bool>, 4> jobs;
+    for (int i = 0; i < 4; ++i) {
+        jobs[i] = std::async(std::launch::async, [&, i] {
+            auto& generator = generators[i];
+            GenerationRequest request{.seed = 42u + i, .origin = {i * 100 - 75, 181}};
+            if (generator.update(request)) { return false; }
+            auto& settings = request.spec.terrain;
+            settings.temperatureScale = 1024.f + 64 * i;
+            settings.baseTemperature = -12.f + 10 * i;
+            if (generator.update(request)) { return false; }
+            settings.humidityScale = 640.f + 128 * i;
+            settings.erosionBias = .05f * i;
+            if (generator.update(request)) { return false; }
+            settings.seasonalOffset = -25.f + 15 * i;
+            return !generator.update(request);
+        });
+    }
+    for (auto& job : jobs) { REQUIRE(job.get()); }
+    for (const auto& generator : generators) {
+        checkChanges(generator, {S::Surface});
+        checkFresh(generator);
+    }
+}
+
 TEST_CASE("Сезон меняет покров и лес, а базовая температура определяет границы пустыни") {
     WorldGenerator generator;
     GenerationRequest request{.seed = 42};
@@ -166,7 +253,7 @@ TEST_CASE("Сезон меняет покров и лес, а базовая т�
         CAPTURE(offset);
         terrain.seasonalOffset = offset;
         REQUIRE_FALSE(generator.update(request));
-        checkChanges(generator, {S::Terrain});
+        checkChanges(generator, {S::Surface});
         checkFresh(generator);
         CHECK(world.generationClimateAt(sand) == original);
         CHECK(world.climateAt(sand).temperature == std::clamp(original.temperature + offset, -20.f, 40.f));
@@ -185,7 +272,7 @@ TEST_CASE("Сезон меняет покров и лес, а базовая т�
     terrain.baseTemperature = 6.f;
     terrain.seasonalOffset = 20.f;
     REQUIRE_FALSE(generator.update(request));
-    checkChanges(generator, {S::Terrain, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Climate, S::Surface, S::Hydrology, S::Settlements, S::Roads});
     checkFresh(generator);
     CHECK(world.generationClimateAt(sand).temperature < 18.f);
     CHECK(world.climateAt(sand).temperature > 18.f);
@@ -215,7 +302,7 @@ TEST_CASE("Правка сплайна пересчитывает рельеф �
         request.spec.terrain.seasonalOffset = -26.f;
     }
     REQUIRE_FALSE(generator.update(request));
-    checkChanges(generator, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
     CHECK(terrain.samples.data() == samples);
     CHECK(terrain.elevation != before);
     CHECK(generator.request().spec.terrain.splines == s);
@@ -238,7 +325,7 @@ TEST_CASE("Перемещение области обновляет шумы, н
     const auto before = generator.world().terrain.samples;
     request.origin = {-15, 54};
     REQUIRE_FALSE(generator.update(request));
-    checkChanges(generator, {S::Terrain, S::Water, S::Hydrology, S::Settlements, S::Roads});
+    checkChanges(generator, {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads});
     CHECK(generator.request().origin == request.origin);
     CHECK(generator.world().terrain.samples != before);
     checkFresh(generator);

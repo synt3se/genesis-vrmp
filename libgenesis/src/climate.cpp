@@ -1,9 +1,8 @@
-#include "genesis/world.hpp"
+#include "terrain.hpp"
 
 #include <algorithm>
 
 namespace genesis {
-namespace {
 
 Climate climateFor(const TerrainSample& sample, float elevation, float seaLevel, float baseTemperature) {
     // Над водой используем высоту поверхности. Перемещение узла берега
@@ -19,13 +18,12 @@ Climate climateFor(const TerrainSample& sample, float elevation, float seaLevel,
     };
 }
 
-float seasonalTemperature(float temperature, float offset) {
+static float seasonalTemperature(float temperature, float offset) {
     return std::clamp(temperature + offset, Climate::minTemperature, Climate::maxTemperature);
 }
 
-} // namespace
-
 Climate World::generationClimateAt(int32_t cell) const {
+    if (!terrain.climate.empty()) { return terrain.climate[cell]; }
     return climateFor(terrain.samples[cell], terrain.elevation[cell], *water.level(), terrain.baseTemperature);
 }
 
@@ -35,43 +33,56 @@ Climate World::climateAt(int32_t cell) const {
 }
 
 Biome World::biomeAt(int32_t cell) const {
-    switch (water.at(cell)) {
+    if (!terrain.biomes.empty()) { return terrain.biomes[cell]; }
+    return classifyBiome(*this, cell);
+}
+
+Biome woodlandBiome(Climate climate, float seasonalOffset) {
+    return seasonalTemperature(climate.temperature, seasonalOffset) <= 5.f ? Biome::Taiga : Biome::Forest;
+}
+
+Biome classifyBiome(const World& world, int32_t cell) {
+    switch (world.water.at(cell)) {
     case WaterKind::Sea: return Biome::Sea;
     case WaterKind::Lake: return Biome::Lake;
     case WaterKind::Dry: break;
     }
 
     // Верхняя часть рельефа остаётся горной при любом климате.
-    if (terrain.elevation[cell] >= .60f) { return Biome::Mountain; }
+    if (world.terrain.elevation[cell] >= .60f) { return Biome::Mountain; }
 
-    const auto [temperature, humidity] = generationClimateAt(cell);
-    const float altitude = terrain.elevation[cell] - *water.level();
+    const auto climate = world.generationClimateAt(cell);
+    const auto [temperature, humidity] = climate;
+    const float altitude = world.terrain.elevation[cell] - *world.water.level();
     if (altitude <= .012f && temperature > 5.f && humidity >= .76f) { return Biome::Swamp; }
     // Пляж идёт узкой полосой по кромке воды. Равнина той же высоты вдали
     // от водоёмов получает биом по климату.
     if (altitude <= .010f) {
-        for (const int32_t neighbor : neighbors8(size, cell)) {
-            if (neighbor >= 0 && isWater(neighbor)) { return Biome::Beach; }
+        for (const int32_t neighbor : neighbors8(world.size, cell)) {
+            if (neighbor >= 0 && world.isWater(neighbor)) { return Biome::Beach; }
         }
     }
     if (temperature >= 18.f && humidity < .32f) { return Biome::Desert; }
     // Даже в мороз для тайги требуется та же влажность, что и для леса.
     if (humidity < .55f) { return Biome::Meadow; }
-    return seasonalTemperature(temperature, terrain.seasonalOffset) <= 5.f ? Biome::Taiga : Biome::Forest;
+    return woodlandBiome(climate, world.terrain.seasonalOffset);
 }
 
 CellPhenomena terrainPhenomena(const TerrainSample& sample, float elevation, float seaLevel, float baseTemperature,
                                float seasonalOffset) {
-    const auto [generated, humidity] = climateFor(sample, elevation, seaLevel, baseTemperature);
-    const float temperature = seasonalTemperature(generated, seasonalOffset);
+    return surfaceFor(climateFor(sample, elevation, seaLevel, baseTemperature), elevation <= seaLevel, seasonalOffset);
+}
+
+CellPhenomena surfaceFor(Climate climate, bool water, float seasonalOffset) {
+    const float temperature = seasonalTemperature(climate.temperature, seasonalOffset);
     CellPhenomena phenomena;
-    if (elevation <= seaLevel) {
+    if (water) {
         // Над озёрами и морями температура вычисляется на поверхности воды.
         phenomena.set(CellPhenomenon::Ice, temperature <= 0.f);
     } else {
         // В оттепель снег сохраняется лишь при высокой влажности, в мороз и на сухой почве.
         const float minimumHumidity = std::max(0.f, .45f + .08f * (temperature + 2.f));
-        phenomena.set(CellPhenomenon::Snow, temperature <= 2.f && humidity >= minimumHumidity);
+        phenomena.set(CellPhenomenon::Snow, temperature <= 2.f && climate.humidity >= minimumHumidity);
     }
     return phenomena;
 }

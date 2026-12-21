@@ -340,15 +340,40 @@ with 55% climate opacity. Version 1 presets also use
 the default climate scales and normal 2D mode. Use
 **Сбросить настройки** in the main window to try the new defaults with the same seed.
 
+### Incremental generation
+
+Keep a `WorldGenerator` and call `update(request)` after editing settings.
+The first request builds a world. Repeating it does no work. Use
+`changes()` to see the stages that ran. A rejected request leaves the last
+valid map intact. An explicit `generate(request)` starts over.
+
+| Edit | What the generator recalculates |
+| --- | --- |
+| Seasonal offset | Snow, ice and the forest/taiga distinction. Grain availability follows snow cover. |
+| Base temperature | Climate and surface conditions using the saved noise, heights and water. |
+| Temperature noise scale | The temperature noise field and the same steps as a base temperature edit. |
+| Humidity noise scale | The humidity field, climate, surface, drainage, rivers, settlements and roads. |
+| Relief noise scale or erosion bias | The affected noise field, then elevations and their dependent layers. |
+| Spline | Elevations and dependent layers using the five saved noise fields. |
+| Seed, finite map size or origin | The entire finite map. |
+
+Temperature changes preserve drainage directions and accumulated flow.
+If a desert boundary moves, the generator checks river channels again.
+Changes that affect access to resources or travel costs also update villages
+and roads. Switching between forest and taiga leaves those routes intact.
+
 ### Scrolling and caching
 
 The 2D view generates 64 × 64 cell tiles on demand and keeps up to 2209 recently
-used tiles in memory (about 224 MiB of noise, elevation and phenomena data).
+used tiles in memory (about 293 MiB of noise, elevation, generation climate
+and phenomena data at capacity, excluding the assembled window and images).
 The main map includes a margin of 404 cells on each side for water, access to
 woodland and roads crossing district boundaries. The oldest unused
-tiles are evicted first. Changing the seed or noise settings clears the tiles.
-Editing splines reuses the noise and refreshes elevations and phenomena as tiles are needed.
-Changing either temperature slider reuses the noise and elevations and updates snow and ice on demand.
+tiles are evicted first. Changing the seed clears the cache. Other generation
+edits retain the tiles. Each tile remembers the settings used to calculate it
+and catches up on the next access. Climate edits update the assembled window
+in place. The minimap uses that window when it covers the starting area and
+its water margin. Otherwise it keeps a separate landscape in memory.
 Layer and lighting changes only repaint the map. Nothing is written to disk.
 
 The generator supports cell coordinates from −2³⁰ through 2³⁰ − 1 on each axis.
@@ -361,8 +386,8 @@ in the cache. You can keep panning at every zoom level.
 - `libgenesis/src/generation.cpp` validates requests and decides which values to recalculate.
   `terrain.cpp` samples five noise fields and applies the height splines to the first
   three. A spline edit reuses all samples. `water_bodies.cpp` classifies seas and
-  lakes. `climate.cpp` computes climate and biome on demand. Its `terrainPhenomena`
-  function runs alongside height generation. River ice also depends on the
+  lakes. Generated worlds keep the climate, current biome, potential resource
+  and surface conditions for each cell in memory. River ice also depends on the
   channel mask of the current view. After hydrology, `settlements.cpp` uses
   `world.potentialResourceAt(cell)` to locate fields even under snow.
   `roads.cpp` connects villages and deposits. Cell indices in `world.settlements`
@@ -370,8 +395,10 @@ in the cache. You can keep panning at every zoom level.
 - `GenerationRequest::origin` gives the signed world coordinates of the first
   cell. Array indices stay local. `app/src/terrain_cache.cpp` combines tiles
   before classifying water and keeps neighboring cells available for shading.
-  `libgenesis/src/cell_workers.cpp` splits noise, height and pixel calculations
-  among the caller and up to three persistent worker threads. Workers sleep
+  `libgenesis/src/cell_workers.cpp` splits independent ranges of cells among
+  the caller and up to three persistent worker threads. This includes noise,
+  elevation, climate, biomes, resources, drainage checks and map colors.
+  Flow accumulation retains a fixed order at confluences. Workers sleep
   between jobs. SDL rendering stays on the main thread.
 - `app/src/visual_map.hpp` gives the viewer a read-only view of either a generated world
   or a v2 snapshot. Reacquire the view after updating the generator.

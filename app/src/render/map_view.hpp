@@ -38,6 +38,7 @@ private:
     void fit();
     void clampCamera(std::optional<SDL_FPoint> anchor = {});
 
+    void updateCache();
     bool prepareWindow(SDL_Renderer* renderer, const MapDisplay& display);
     std::optional<SDL_Point> cellAt(SDL_FPoint point) const;
     int32_t localIndex(std::optional<SDL_Point> cell) const;
@@ -63,6 +64,7 @@ private:
     TexturePtr minimap_;
 
     std::optional<TerrainCache> cache_;
+    std::optional<GenerationRequest> pending2D_;
     World window_;
     SDL_Rect painted_{};
     PixelImage windowColors_;

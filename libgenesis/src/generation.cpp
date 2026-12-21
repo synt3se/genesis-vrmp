@@ -1,13 +1,13 @@
 #include "genesis/generation.hpp"
 
 #include <algorithm>
-#include <array>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <sstream>
 #include <utility>
 
+#include "genesis/scrolling_hydrology.hpp"
 #include "terrain.hpp"
 
 namespace genesis {
@@ -105,51 +105,72 @@ std::optional<InputError> generateTerrainRegion(const GenerationRequest& request
     return {};
 }
 
+std::vector<GenerationStage> updateClimate(World& world, const TerrainSettings& before, const TerrainSettings& after,
+                                           std::optional<int32_t> roadPadding) {
+    using S = GenerationStage;
+    if (before == after) { return {}; }
+    updateWorldTerrain(world, before, after);
+    const bool rainfallChanged = before.humidityScale != after.humidityScale;
+    if (!rainfallChanged && before.baseTemperature == after.baseTemperature &&
+        before.temperatureScale == after.temperatureScale) {
+        // Сезон влияет на снег, лёд и вид леса. Урожай доступен только на открытом поле.
+        return {S::Surface};
+    }
+
+    std::vector<S> changes{S::Climate, S::Surface};
+    const auto cover = refreshLandCover(world, true);
+    const bool scrolling = world.water.seaSpan() > 0;
+    if (rainfallChanged) {
+        // Влажность определяет и осадки, и открытые сухие впадины.
+        if (scrolling) { buildScrollingHydrology(world); }
+        else { buildHydrology(world); }
+        changes.push_back(S::Drainage);
+        changes.push_back(S::Hydrology);
+    } else if (cover.deserts) {
+        refreshRiverChannels(world);
+        changes.push_back(S::Hydrology);
+    }
+    if (roadPadding && (rainfallChanged || cover.access)) {
+        placeSettlements(world);
+        buildRoads(world, scrolling, *roadPadding);
+        changes.push_back(S::Settlements);
+        changes.push_back(S::Roads);
+    }
+    return changes;
+}
+
 std::optional<InputError> WorldGenerator::run(const GenerationRequest& request, bool restart) {
     const auto& spec = request.spec;
-    if (auto error = validateRequest(request)) {
-        return error;
-    }
+    if (auto error = validateRequest(request)) { return error; }
 
     auto& world = result_.world;
     const auto& previous = result_.request.spec;
-    const bool noiseChanged = restart || world.terrain.samples.empty() || request.seed != result_.request.seed ||
-                              request.origin != result_.request.origin ||
-                              spec.width != previous.width || spec.height != previous.height ||
-                              !spec.terrain.sameNoise(previous.terrain);
-    const bool heightsChanged = noiseChanged || spec.terrain.splines != previous.terrain.splines;
-    const bool baseChanged = spec.terrain.baseTemperature != previous.terrain.baseTemperature;
-    const bool seasonChanged = spec.terrain.seasonalOffset != previous.terrain.seasonalOffset;
-    changes_ = {};
-    if (noiseChanged) {
-        world.size = {spec.width, spec.height};
-        world.seed = request.seed;
-        world.origin = request.origin;
-        buildTerrain(request, world.terrain);
-    } else if (heightsChanged) {
-        // При перетаскивании узлов повторно используем уже рассчитанные поля шума.
-        world.terrain.baseTemperature = spec.terrain.baseTemperature;
-        world.terrain.seasonalOffset = spec.terrain.seasonalOffset;
-        applyTerrainSplines(world.terrain, spec.terrain.splines);
-    }
-    if (heightsChanged) {
-        static constexpr std::array stages{GenerationStage::Terrain, GenerationStage::Water, GenerationStage::Hydrology,
-                                           GenerationStage::Settlements, GenerationStage::Roads};
-        world.water = WaterBodies(world.size, world.terrain.elevation, spec.terrain.splines);
-        changes_ = stages;
-    } else if (baseChanged || seasonChanged) {
-        static constexpr std::array baseStages{GenerationStage::Terrain, GenerationStage::Hydrology,
-                                               GenerationStage::Settlements, GenerationStage::Roads};
-        static constexpr std::array seasonStages{GenerationStage::Terrain};
-        applyTemperatures(world.terrain, spec.terrain.baseTemperature, spec.terrain.seasonalOffset, *world.water.level());
-        if (baseChanged) { changes_ = baseStages; }
-        else { changes_ = seasonStages; }
-    }
-    // Сезонная поправка меняет доступность зерна, но не расположение полей и дорог.
-    if (heightsChanged || baseChanged) {
+    const auto& before = previous.terrain;
+    const auto& after = spec.terrain;
+    const bool newRegion = restart || world.terrain.samples.empty() || request.seed != result_.request.seed ||
+                           request.origin != result_.request.origin ||
+                           spec.width != previous.width || spec.height != previous.height;
+    changes_.clear();
+    if (!newRegion && before == after) { return {}; }
+
+    using S = GenerationStage;
+    if (newRegion || !before.sameReliefNoise(after) || before.splines != after.splines) {
+        if (newRegion) {
+            world.size = {spec.width, spec.height};
+            world.seed = request.seed;
+            world.origin = request.origin;
+            buildTerrain(request, world.terrain);
+        } else {
+            updateWorldTerrain(world, before, after);
+        }
+        world.water = WaterBodies(world.size, world.terrain.elevation, after.splines);
+        refreshLandCover(world, !newRegion);
         buildHydrology(world);
         placeSettlements(world);
         buildRoads(world, false);
+        changes_ = {S::Terrain, S::Climate, S::Surface, S::Water, S::Drainage, S::Hydrology, S::Settlements, S::Roads};
+    } else {
+        changes_ = updateClimate(world, before, after, 0);
     }
     result_.request = request;
     return {};
