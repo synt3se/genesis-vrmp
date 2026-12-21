@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <future>
 #include <optional>
 
 #include "cartography/terrain_assets.hpp"
@@ -10,7 +11,7 @@
 #include "render/resource_icons.hpp"
 #include "render/terrain_3d.hpp"
 #include "sdl_ptr.hpp"
-#include "terrain_cache.hpp"
+#include "scrolling_window.hpp"
 
 namespace genesis {
 
@@ -28,6 +29,8 @@ public:
     void handleEvent(SDL_Renderer* renderer, const SDL_Event& event);
     void clearHover() { mouse_.reset(); }
     void clearSelection() { selectCell({}); }
+    bool loading() const;
+    bool loaded() const;
     int32_t hoveredCell() const;
     int32_t selectedCell() const;
 
@@ -38,6 +41,17 @@ private:
     void fit();
     void clampCamera(std::optional<SDL_FPoint> anchor = {});
 
+    struct Patch {
+        SDL_Rect bounds;
+        PixelImage ground;
+        PixelImage overlay;
+        std::vector<ResourceLabel> resources;
+        std::vector<SettlementLabel> settlements;
+        bool provisional;
+    };
+    Patch paintPatch(SDL_Rect bounds, const MapDisplay& display, int scale, bool downsampled,
+                     PreviousImage previous, bool reuseGround) const;
+    bool publish(SDL_Renderer* renderer, Patch&& patch);
     void updateCache();
     bool prepareWindow(SDL_Renderer* renderer, const MapDisplay& display);
     std::optional<SDL_Point> cellAt(SDL_FPoint point) const;
@@ -63,12 +77,16 @@ private:
     TexturePtr texture_;
     TexturePtr minimap_;
 
-    std::optional<TerrainCache> cache_;
+    std::optional<ScrollingWindow> cache_;
     std::optional<GenerationRequest> pending2D_;
-    World window_;
+    bool provisional_ = false;
     SDL_Rect painted_{};
     PixelImage windowColors_;
     bool repaint_ = false;
+    std::optional<Patch> ahead_;
+    // Задача только читает карту, базовую текстуру и атлас. До их замены
+    // результат забирается на основном потоке, в том числе при выходе.
+    std::future<Patch> painting_;
 
     OrbitCamera orbit_;
     TerrainFrame frame_;

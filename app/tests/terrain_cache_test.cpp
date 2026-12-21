@@ -1,12 +1,17 @@
 #include <algorithm>
+#include <chrono>
+#include <thread>
+#include <utility>
 
 #include "doctest.h"
 
 #include "cartography/map_image.hpp"
 #include "cartography/rivers.hpp"
 #include "cartography/settlements.hpp"
+#include "scrolling_window.hpp"
 #include "terrain_cache.hpp"
 #include "visual_map.hpp"
+#include "window_cache.hpp"
 
 namespace genesis {
 namespace {
@@ -27,6 +32,7 @@ void checkLandscape(const World& world, const World& fresh) {
     CHECK(world.hydro.rivers == fresh.hydro.rivers);
     CHECK(world.settlements == fresh.settlements);
     CHECK(world.roads == fresh.roads);
+    CHECK(world.supplies == fresh.supplies);
     for (int i = 0; i < world.size.area(); ++i) {
         if (world.water.at(i) != fresh.water.at(i) || world.climateAt(i) != fresh.climateAt(i) ||
             world.biomeAt(i) != fresh.biomeAt(i) || world.resourceAt(i) != fresh.resourceAt(i) ||
@@ -37,6 +43,114 @@ void checkLandscape(const World& world, const World& fresh) {
 }
 
 } // namespace
+
+TEST_CASE("Прокрутка меняет готовые окна в фоне и возвращает прежние клетки из памяти") {
+    ScrollingWindow window;
+    GenerationRequest request{.seed = 42};
+    window.configure(request);
+    constexpr GridSize area{120, 120};
+    REQUIRE(window.prepare({}, area));
+    const auto first = window.world().origin;
+    const auto* samples = window.world().terrain.samples.data();
+    const auto* channels = window.world().hydro.channel.data();
+    REQUIRE(window.prepare({16, 0}, area));
+    CHECK_FALSE(window.pending());
+    CHECK(window.world().terrain.samples.data() == samples);
+
+    constexpr GridOrigin west{-128, 0};
+    REQUIRE(window.prepare(west, area));
+    REQUIRE(window.pending());
+    CHECK(window.world().origin == first);
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!window.ready() && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(window.ready());
+    REQUIRE(window.prepare(west, area));
+    CHECK(window.world().origin.x == first.x - kDistrictSide);
+    REQUIRE(window.prepare({}, area));
+    CHECK_FALSE(window.pending());
+    CHECK(window.world().terrain.samples.data() == samples);
+    CHECK(window.world().hydro.channel.data() == channels);
+
+    // Смена настроек до готовности нового окна исключает публикацию старых данных.
+    REQUIRE(window.prepare({128, 0}, area));
+    REQUIRE(window.pending());
+    request.spec.terrain.seasonalOffset = -34.f;
+    window.configure(request);
+    CHECK_FALSE(window.pending());
+    CHECK(window.world().terrain.seasonalOffset == -34.f);
+    CHECK(window.world().terrain.samples.data() == samples);
+    REQUIRE(window.prepare(west, area));
+    CHECK(window.pending());
+}
+
+TEST_CASE("Возврат в готовое окно сохраняет все данные без копирования и требует точного совпадения границ") {
+    TerrainCache tiles;
+    tiles.configure(42, {});
+    constexpr GridOrigin origin{-8, -8};
+    constexpr GridSize size{144, 144};
+    constexpr int pad = 8;
+    World world;
+    REQUIRE(tiles.assemble(origin, size, world, pad));
+    const auto expected = world;
+    const auto* samples = world.terrain.samples.data();
+    const auto* flow = world.hydro.flow.data();
+
+    WindowCache cache;
+    cache.store(std::move(world), pad);
+    CHECK_FALSE(cache.take({-7, -8}, size, pad));
+    CHECK_FALSE(cache.take({-8, -7}, size, pad));
+    CHECK_FALSE(cache.take(origin, {143, 144}, pad));
+    CHECK_FALSE(cache.take(origin, {144, 143}, pad));
+    CHECK_FALSE(cache.take(origin, size, pad - 1));
+    const auto restored = cache.take(origin, size, pad);
+    REQUIRE(restored);
+    CHECK(restored->terrain.samples.data() == samples);
+    CHECK(restored->hydro.flow.data() == flow);
+    checkLandscape(*restored, expected);
+    CHECK_FALSE(cache.take(origin, size, pad));
+}
+
+TEST_CASE("Кэш окон учитывает резерв массивов и вытесняет самое старое окно") {
+    constexpr GridSize size{32, 32};
+    const auto window = [size](int x) {
+        World world;
+        world.origin = {x, 0};
+        world.size = size;
+        world.terrain.elevation.assign(size.area(), .4f);
+        world.terrain.samples.resize(size.area());
+        return world;
+    };
+    // Вмещаются два таких окна, но не три.
+    WindowCache cache(64 * 1024);
+    cache.store(window(0), 0);
+    cache.store(window(32), 0);
+    auto latest = window(0);
+    latest.terrain.elevation[0] = .5f;
+    cache.store(std::move(latest), 0);
+    cache.store(window(64), 0);
+    CHECK_FALSE(cache.take({32, 0}, size, 0));
+
+    // Окно с большой ёмкостью вложенного массива не вытесняет остальные.
+    auto large = window(96);
+    large.roads.resize(1);
+    large.roads.front().cells.reserve(20 * 1024);
+    cache.store(std::move(large), 0);
+    CHECK_FALSE(cache.take({96, 0}, size, 0));
+    const auto first = cache.take({0, 0}, size, 0);
+    REQUIRE(first);
+    CHECK(first->terrain.elevation[0] == .5f);
+    CHECK_FALSE(cache.take({0, 0}, size, 0));
+    REQUIRE(cache.take({64, 0}, size, 0));
+    cache.store(window(128), 0);
+    cache.clear();
+    CHECK_FALSE(cache.take({128, 0}, size, 0));
+    cache.store(window(160), 0);
+    cache.store(window(192), 0);
+    CHECK(cache.take({160, 0}, size, 0));
+    CHECK(cache.take({192, 0}, size, 0));
+}
 
 TEST_CASE("Сдвиг окна через границу районов и смена сезона сохраняют поселения, дороги и мосты") {
     TerrainCache cache;
@@ -55,15 +169,35 @@ TEST_CASE("Сдвиг окна через границу районов и см�
     const auto before = overlay(world);
     const auto* roads = world.roads.data();
     const auto* sites = world.settlements.data();
+    const auto supplies = world.supplies;
     const auto initial = world.terrain.phenomena;
     REQUIRE_FALSE(cache.configure(42, {.seasonalOffset = -34.f}, &world));
     CHECK(world.terrain.phenomena != initial);
     CHECK(world.roads.data() == roads);
     CHECK(world.settlements.data() == sites);
+    CHECK(world.supplies == supplies);
     CHECK(overlay(world) == before);
 
     REQUIRE(cache.assemble({-53 - pad, -35 - pad}, {197 + 2 * pad, 179 + 2 * pad}, world, pad));
     CHECK(overlay(world) == before);
+}
+
+TEST_CASE("Поставщик из соседнего района сохраняется, даже когда его местная дорога скрыта за краем окна") {
+    TerrainCache cache;
+    constexpr int pad = kMapPadding;
+    cache.configure(0, {}, nullptr, pad, 4.f);
+    World world;
+    for (int margin : {0, 32}) {
+        const int offset = pad + margin;
+        const int width = kDistrictSide + 2 * offset;
+        REQUIRE(cache.assemble({-offset, -offset}, {width, width}, world, pad));
+        const auto cell = [&](int x, int y) { return idx(x + offset, y + offset, width); };
+        const auto& north = world.supplies.at(cell(74, 19));
+        CHECK(north.iron == SupplyRoute{cell(77, -123), cell(58, -19)});
+        const auto& east = world.supplies.at(cell(101, 48));
+        CHECK(east.iron == SupplyRoute{cell(77, -123), cell(74, 19)});
+        CHECK(east.stone == SupplyRoute{cell(181, 114), cell(118, 67)});
+    }
 }
 
 TEST_CASE("Миниатюра сохраняет рельеф и реки без пересчёта сети поселений") {
@@ -75,6 +209,7 @@ TEST_CASE("Миниатюра сохраняет рельеф и реки без
     REQUIRE(cache.assemble(origin, size, world));
     REQUIRE_FALSE(world.settlements.empty());
     REQUIRE_FALSE(world.roads.empty());
+    REQUIRE_FALSE(world.supplies.empty());
     const auto heights = world.terrain.elevation;
     const auto channels = world.hydro.channel;
     REQUIRE(cache.assembleLandscape(origin, size, world));
@@ -82,6 +217,7 @@ TEST_CASE("Миниатюра сохраняет рельеф и реки без
     CHECK(world.hydro.channel == channels);
     CHECK(world.settlements.empty());
     CHECK(world.roads.empty());
+    CHECK(world.supplies.empty());
 }
 
 TEST_CASE("Миниатюра обновляет климат даже после вытеснения исходных блоков") {
@@ -356,6 +492,7 @@ TEST_CASE("Плотность сохраняется в прокручиваем
     REQUIRE_FALSE(cache.configure(42, settings, &world, pad, 0.f));
     CHECK(world.settlements.empty());
     CHECK(world.roads.empty());
+    CHECK(world.supplies.empty());
     settings.seasonalOffset = -34.f;
     REQUIRE_FALSE(cache.configure(42, settings, &world, pad, 4.f));
     CHECK(world.terrain.elevation.data() == heights);

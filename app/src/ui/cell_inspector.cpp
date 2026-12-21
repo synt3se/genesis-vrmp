@@ -53,15 +53,32 @@ void riverDetails(const VisualMap& map, int32_t cell, GridOrigin origin) {
     }
 }
 
+void supplyDetails(const World& world, Resource resource, SupplyRoute route) {
+    const auto* name = resourceName(resource);
+    if (route.deposit < 0) {
+        ImGui::TextWrapped("%s — нет дороги", name);
+        return;
+    }
+    const int cell = route.via >= 0 ? route.via : route.deposit;
+    const auto* source = route.via >= 0 ? "деревни" : resource == Resource::Stone ? "карьера" : "рудника";
+    ImGui::TextWrapped("%s из %s (%d, %d)", name, source,
+                       world.origin.x + cellX(cell, world.size.width),
+                       world.origin.y + cellY(cell, world.size.width));
+}
+
 void settlementDetails(const World& world, int32_t cell) {
     for (const auto& site : world.settlements) {
         if (std::ranges::find(site.cells, cell) == site.cells.end()) { continue; }
         const auto x = world.origin.x + cellX(site.center, world.size.width);
         const auto y = world.origin.y + cellY(site.center, world.size.width);
         constexpr float cellHectares = kCellSizeMeters * kCellSizeMeters / 10000.f;
-        ImGui::Text("Деревня (%d, %d) · %.2f га", x, y, site.cells.size() * cellHectares);
+        ImGui::TextWrapped("Деревня (%d, %d) · %.2f га", x, y, site.cells.size() * cellHectares);
         ImGui::Text("До поля %d м · до леса %d м", site.fieldSteps * kCellSizeMeters,
                     site.timberSteps * kCellSizeMeters);
+        if (const auto it = world.supplies.find(site.center); it != world.supplies.end()) {
+            supplyDetails(world, Resource::Stone, it->second.stone);
+            supplyDetails(world, Resource::Iron, it->second.iron);
+        }
         break;
     }
     for (const auto& road : world.roads) {
@@ -144,7 +161,9 @@ void cellTooltip(const VisualMap& map, int32_t hoveredCell) {
         return;
     }
     if (ImGui::BeginTooltip()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 24.f * ImGui::GetFontSize());
         cellDetails(map, hoveredCell);
+        ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
 }

@@ -10,6 +10,9 @@
 #include <tuple>
 #include <utility>
 
+#include "genesis/scrolling_hydrology.hpp"
+#include "supply.hpp"
+
 namespace genesis {
 namespace {
 
@@ -65,7 +68,8 @@ public:
         }
     }
 
-    void build(std::vector<int> villages) {
+    void build(std::vector<int> villages, SupplyDistrict& district) {
+        const auto first = world_.roads.size();
         bool stone = false, iron = false;
         for (int i = 0; i < size_.area(); ++i) {
             auto& tile = tiles_[i];
@@ -92,8 +96,17 @@ public:
                 if (end < 0) { break; } // Для остальных островов начнём свои деревья.
                 std::erase(villages, end);
             }
-            if (stone) { connect(network, {}, Resource::Stone); }
-            if (iron) { connect(network, {}, Resource::Iron); }
+            // Если месторождение уже на дороге, connect вернёт клетку,
+            // но не добавит отдельную ветку в список дорог.
+            const auto supply = [&](Resource resource) {
+                const int end = connect(network, {}, resource);
+                if (end >= 0) { district.deposits.push_back(tiles_[end].worldCell); }
+            };
+            if (stone) { supply(Resource::Stone); }
+            if (iron) { supply(Resource::Iron); }
+        }
+        for (auto r = first; r < world_.roads.size(); ++r) {
+            district.paths.push_back(world_.roads[r].cells);
         }
     }
 
@@ -153,7 +166,7 @@ public:
                     };
                     const bool reuse = paved(cell, next) && (bridge < 0 || paved(next, end));
                     if (reuse) {
-                        step = bridge >= 0 ? 200 : (diagonal ? 141 : 100);
+                        step = roadLength(diagonal, bridge >= 0);
                     } else {
                         step *= kBuildFactor;
                     }
@@ -198,13 +211,25 @@ private:
 
 } // namespace
 
-void buildRoads(World& world, bool scrolling, int32_t padding) {
+void RoadCache::clear() {
+    entries_.clear();
+    order_.clear();
+    hits_ = 0;
+}
+
+void buildRoads(World& world, bool scrolling, int32_t padding, RoadCache* cache) {
     world.roads.clear();
+    world.supplies.clear();
     if (world.settlements.empty()) { return; }
     if (!scrolling) {
+        SupplyDistrict district;
         std::vector<int> villages;
-        for (const auto& village : world.settlements) { villages.push_back(village.center); }
-        Planner(world, 0, world.size).build(std::move(villages));
+        for (const auto& village : world.settlements) {
+            villages.push_back(village.center);
+            district.villages.push_back(&village);
+        }
+        Planner(world, 0, world.size).build(std::move(villages), district);
+        resolveSupplies(world, district);
         return;
     }
 
@@ -213,19 +238,74 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
     const int left = (side - world.origin.x % side) % side;
     const int top = (side - world.origin.y % side) % side;
     const GridSize count{(world.size.width - left) / side, (world.size.height - top) / side};
+    const auto visible = [&](int x, int y, int extra = 0) {
+        const int x0 = left + x * side, y0 = top + y * side;
+        const int inset = padding - extra;
+        return x0 + side > inset && x0 < world.size.width - inset &&
+               y0 + side > inset && y0 < world.size.height - inset;
+    };
     std::vector<std::vector<int>> districts(count.area());
+    std::vector<SupplyDistrict> supplies(count.area());
     for (const auto& village : world.settlements) {
         const int x = cellX(village.center, world.size.width) - left;
         const int y = cellY(village.center, world.size.width) - top;
         if (inBounds(x, y, count.width * side, count.height * side)) {
-            districts[idx(x / side, y / side, count.width)].push_back(idx(x % side, y % side, side));
+            // Даже для диагонали, подъезда с востока к южной дороге и
+            // снабжения достаточно одного кольца соседей вокруг экрана.
+            if (!visible(x / side, y / side, side)) { continue; }
+            const int i = idx(x / side, y / side, count.width);
+            districts[i].push_back(idx(x % side, y % side, side));
+            supplies[i].villages.push_back(&village);
         }
     }
-    // Соседние районы за краем экрана могут влиять на видимые маршруты.
-    const auto visible = [&](int x, int y) {
-        const int x0 = left + x * side, y0 = top + y * side;
-        return x0 + side > padding && x0 < world.size.width - padding &&
-               y0 + side > padding && y0 < world.size.height - padding;
+    // У границы окна ещё могут измениться русла, берег и доступ к древесине.
+    // Южный путь опирается на широтные дороги в обеих строках, поэтому
+    // ему нужны ещё по одному полному району слева и справа.
+    const int margin = std::max(kRiverPadding, world.water.seaSpan()) + 20;
+    const auto cached = [&](int offset, GridSize size, int dx, int dy, SupplyDistrict* local, auto&& build) {
+        const int stride = world.size.width;
+        const int x = cellX(offset, stride), y = cellY(offset, stride);
+        const int horizontal = margin + (dx == 0 && dy == 1 ? side : 0);
+        if (!cache || x < horizontal || x + size.width > stride - horizontal ||
+            y < margin || y + size.height > world.size.height - margin) {
+            build();
+            return;
+        }
+
+        const RoadCache::Key key{world.origin.x + x, world.origin.y + y, dx, dy};
+        const auto first = world.roads.size();
+        if (const auto found = cache->entries_.find(key); found != cache->entries_.end()) {
+            ++cache->hits_;
+            const auto& entry = found->second;
+            // При прокрутке меняется начало окна, при масштабировании — и его ширина.
+            const auto rebase = [&](int c) {
+                const int relative = c - entry.offset;
+                return offset + idx(cellX(relative, entry.stride), cellY(relative, entry.stride), stride);
+            };
+            for (const auto& road : entry.roads) {
+                auto& cells = world.roads.emplace_back(road).cells;
+                for (auto& c : cells) { c = rebase(c); }
+                if (local) { local->paths.push_back(cells); }
+            }
+            if (local) {
+                for (int c : entry.deposits) { local->deposits.push_back(rebase(c)); }
+            }
+            return;
+        }
+
+        build();
+        // Хватает и для максимального окна с межрайонными дорогами.
+        constexpr std::size_t capacity = 2048;
+        if (cache->entries_.size() == capacity) {
+            cache->entries_.erase(cache->order_.front());
+            cache->order_.pop_front();
+        }
+        auto& entry = cache->entries_[key];
+        cache->order_.push_back(key);
+        entry.offset = offset;
+        entry.stride = stride;
+        entry.roads.assign(world.roads.begin() + first, world.roads.end());
+        if (local) { entry.deposits = local->deposits; }
     };
 
     RoadEdges built, eastWest;
@@ -248,7 +328,9 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
         const bool onScreen = visible(x, y);
         if (pass == Pass::Local) {
             const auto first = world.roads.size();
-            Planner(world, offset, {side, side}).build(districts[i]);
+            cached(offset, {side, side}, 0, 0, &supplies[i], [&] {
+                Planner(world, offset, {side, side}).build(districts[i], supplies[i]);
+            });
             remember(built, first, onScreen);
             return;
         }
@@ -256,7 +338,8 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
         // На восток и в следующую строку — каждую пару проверяем ровно раз.
         const auto join = [&](int dx, int dy) {
             if (!inBounds(x + dx, y + dy, count.width, count.height)) { return; }
-            const auto& neighbor = districts[idx(x + dx, y + dy, count.width)];
+            const int j = idx(x + dx, y + dy, count.width);
+            const auto& neighbor = districts[j];
             if (neighbor.empty()) { return; }
             bool inView = onScreen || visible(x + dx, y + dy);
             if (dx && dy) {
@@ -278,7 +361,13 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
                 targets.push_back(idx(targetX + cellX(c, side), dy * side + cellY(c, side), size.width));
             }
             const auto first = world.roads.size();
-            Planner(world, offset - startX, size).connect(starts, targets, Resource::None, &built);
+            cached(offset - startX, size, dx, dy, nullptr, [&] {
+                Planner(world, offset - startX, size).connect(starts, targets, Resource::None, &built);
+            });
+            if (inView && world.roads.size() > first) {
+                supplies[i].links.emplace_back(&supplies[j], first);
+                supplies[j].links.emplace_back(&supplies[i], first);
+            }
             if (dy == 0) { remember(eastWest, first, inView); }
         };
 
@@ -296,6 +385,11 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
     for (Pass pass : {Pass::Local, Pass::Across, Pass::South}) {
         if (pass == Pass::South) { built.merge(eastWest); }
         for (int i = 0; i < count.area(); ++i) { plan(i, pass); }
+    }
+    for (int i = 0; i < count.area(); ++i) {
+        if (!districts[i].empty() && visible(cellX(i, count.width), cellY(i, count.width))) {
+            resolveSupplies(world, supplies[i]);
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -55,6 +56,7 @@ struct World {
     Hydrology hydro;
     std::vector<Settlement> settlements;
     std::vector<Road> roads;
+    std::map<int32_t, VillageSupply> supplies; // По индексу центра деревни.
     float populationDensity = kDefaultPopulationDensity;
     std::vector<SettlementSite> settlementSites;
 

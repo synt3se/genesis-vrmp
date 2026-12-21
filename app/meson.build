@@ -1,5 +1,5 @@
 app_private_inc = include_directories('src')
-app_tested_sources = files('src/visual_map.cpp', 'src/terrain_cache.cpp', 'src/snapshot.cpp', 'src/spline_state.cpp',
+app_tested_sources = files('src/visual_map.cpp', 'src/terrain_cache.cpp', 'src/scrolling_window.cpp', 'src/snapshot.cpp', 'src/spline_state.cpp',
                            'src/settings.cpp', 'src/settings_file.cpp',
                            'src/cartography/map_image.cpp', 'src/cartography/terrain_assets.cpp',
                            'src/cartography/resource_areas.cpp', 'src/cartography/rivers.cpp',

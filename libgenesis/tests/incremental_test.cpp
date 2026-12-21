@@ -44,6 +44,7 @@ void checkFresh(const WorldGenerator& generator) {
     CHECK(world.hydro.rivers == expected.hydro.rivers);
     CHECK(world.settlements == expected.settlements);
     CHECK(world.roads == expected.roads);
+    CHECK(world.supplies == expected.supplies);
     for (int32_t cell = 0; cell < world.size.area(); ++cell) {
         REQUIRE(world.water.at(cell) == expected.water.at(cell));
     }
@@ -123,6 +124,7 @@ TEST_CASE("Плотность использует готовые места и 
         if (value == 0.f) {
             CHECK(world.settlements.empty());
             CHECK(world.roads.empty());
+            CHECK(world.supplies.empty());
         }
         checkFresh(generator);
         REQUIRE_FALSE(generator.update(request));

@@ -105,6 +105,7 @@ TEST_CASE("Сеть получает ответвления к удалённы�
     world.terrain.elevation[center + 10] = .65f;
     buildRoads(world, false);
     CHECK(world.roads.empty());
+    CHECK(world.supplies.at(center) == VillageSupply{});
 
     for (int y = 0; y < size.height; ++y) {
         for (int x = 20; x < size.width; ++x) { world.terrain.elevation[idx(x, y, size.width)] = .65f; }
@@ -118,11 +119,71 @@ TEST_CASE("Сеть получает ответвления к удалённы�
         CHECK(world.resourceAt(road.cells.back()) == road.destination);
         CHECK(cellX(road.cells.back(), size.width) >= 20);
     }
+    const auto& supply = world.supplies.at(center);
+    CHECK(supply.stone == SupplyRoute{world.roads[0].cells.back(), -1});
+    CHECK(supply.iron == SupplyRoute{world.roads[1].cells.back(), -1});
 
     for (int y = 0; y < size.height; ++y) { world.terrain.elevation[idx(15, y, size.width)] = .1f; }
     world.water = WaterBodies(size, world.terrain.elevation);
     buildRoads(world, false);
     CHECK(world.roads.empty());
+    CHECK(world.supplies.at(center) == VillageSupply{});
+}
+
+TEST_CASE("Для каждого груза поставщик — первая деревня на пути к месторождению") {
+    auto world = plain({81, 1}, {15, 40, 65});
+    world.terrain.potentialResources.resize(81);
+    world.terrain.elevation[0] = world.terrain.elevation[80] = .65f;
+    world.terrain.potentialResources[0] = Resource::Stone;
+    world.terrain.potentialResources[80] = Resource::Iron;
+    world.hydro.channel[57] = 1;
+    buildRoads(world, false);
+    const auto& middle = world.supplies.at(40);
+    CHECK(middle.stone == SupplyRoute{0, 15});
+    CHECK(middle.iron == SupplyRoute{80, 65});
+    CHECK(world.supplies.at(15).stone == SupplyRoute{0, -1});
+    CHECK(world.supplies.at(15).iron == SupplyRoute{80, 40});
+    CHECK(world.supplies.at(65).stone == SupplyRoute{0, 40});
+    CHECK(world.supplies.at(65).iron == SupplyRoute{80, -1});
+
+    // Удвоенное русло разрывает путь. Сосед за рекой больше не поставляет руду.
+    world.hydro.channel[58] = 1;
+    buildRoads(world, false);
+    CHECK(world.supplies.at(40).stone == SupplyRoute{0, 15});
+    CHECK(world.supplies.at(40).iron == SupplyRoute{});
+    CHECK(world.supplies.at(65).stone == SupplyRoute{});
+    CHECK(world.supplies.at(65).iron == SupplyRoute{80, -1});
+}
+
+TEST_CASE("Месторождение на общей дороге доступно напрямую без отдельной ветви") {
+    auto world = plain({31, 1}, {0, 30});
+    world.terrain.potentialResources.resize(31);
+    world.terrain.elevation[14] = world.terrain.elevation[16] = .65f;
+    world.terrain.potentialResources[14] = Resource::Stone;
+    world.terrain.potentialResources[16] = Resource::Iron;
+    buildRoads(world, false);
+    REQUIRE(world.roads.size() == 1);
+    CHECK(world.roads.front().destination == Resource::None);
+    for (int center : {0, 30}) {
+        CHECK(world.supplies.at(center).stone == SupplyRoute{14, -1});
+        CHECK(world.supplies.at(center).iron == SupplyRoute{16, -1});
+    }
+}
+
+TEST_CASE("На развилке между деревнями обеим доступен карьер без посредника") {
+    constexpr GridSize size{31, 17};
+    auto world = plain(size, {0, 30});
+    const int quarry = idx(15, 16, size.width);
+    world.terrain.elevation[quarry] = .65f;
+    world.terrain.potentialResources.resize(size.area());
+    world.terrain.potentialResources[quarry] = Resource::Stone;
+    buildRoads(world, false);
+    REQUIRE(world.roads.size() == 2);
+    CHECK(world.roads.back().cells.front() == 15);
+    for (int center : {0, 30}) {
+        CHECK(world.supplies.at(center).stone == SupplyRoute{quarry, -1});
+        CHECK(world.supplies.at(center).iron == SupplyRoute{});
+    }
 }
 
 TEST_CASE("Соседние районы соединяются по одному разу, через ближайшие деревни") {
@@ -140,6 +201,44 @@ TEST_CASE("Соседние районы соединяются по одном�
     CHECK(world.roads[1].cells.back() == east);
     CHECK(world.roads[2].cells.front() == a);
     CHECK(world.roads[2].cells.back() == south);
+}
+
+TEST_CASE("Кэш дорог переносит пути и поставщиков в другое окно только для устойчивых районов") {
+    const auto window = [](int margin) {
+        const int width = 2 * margin + 2 * kDistrictSide;
+        const int a = idx(margin + 20, margin + 20, width);
+        auto world = plain({width, width}, {a, a + 50, a + kDistrictSide, a + kDistrictSide * width});
+        world.origin = {-margin - kDistrictSide, -margin - kDistrictSide};
+        const int quarry = a + 15 * width;
+        world.terrain.elevation[quarry] = .65f;
+        world.terrain.potentialResources.resize(world.size.area());
+        world.terrain.potentialResources[quarry] = Resource::Stone;
+        return world;
+    };
+
+    RoadCache cache;
+    const auto check = [&](int margin) {
+        auto world = window(margin);
+        buildRoads(world, true, 0, &cache);
+        const auto roads = world.roads;
+        const auto supplies = world.supplies;
+        buildRoads(world, true);
+        REQUIRE(world.roads.size() == 4);
+        REQUIRE(world.supplies.at(world.settlements.front().center).stone.deposit >= 0);
+        CHECK(roads == world.roads);
+        CHECK(supplies == world.supplies);
+    };
+    check(280);
+    CHECK(cache.hits() == 0);
+    check(301);
+    CHECK(cache.hits() == 5); // Три района (включая пустые сети), восток и юг.
+    check(150);
+    CHECK(cache.hits() == 9); // Для южного пути уже нет бокового запаса.
+    check(140);
+    CHECK(cache.hits() == 9);
+    cache.clear();
+    check(280);
+    CHECK(cache.hits() == 0);
 }
 
 TEST_CASE("Запас окна скрывает внешние дороги и сохраняет все четыре входа в видимый район") {

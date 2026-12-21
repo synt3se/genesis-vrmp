@@ -198,8 +198,8 @@ void viewSection(MapDisplay& display, const TerrainSplines* splines) {
                                     "Зерно доступно на лугах без снега.\n"
                                     "Приблизь карту, чтобы увидеть значки на мелких участках.");
         toggle("Поселения", display.settlements);
-        ImGui::SetItemTooltip("Деревни, дороги и мосты. Выбери участок деревни,\n"
-                              "чтобы узнать расстояние до поля и леса.");
+        ImGui::SetItemTooltip("Выбери участок деревни, чтобы узнать расстояние до поля и леса\n"
+                              "и откуда привозят камень и железную руду.");
     }
     if (!display.threeD && splines) {
         auto& mode = display.mode2D;

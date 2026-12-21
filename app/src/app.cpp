@@ -51,6 +51,7 @@ SDL_AppResult App::handleEvent(const SDL_Event& event) {
 
 bool App::iterate() {
     const auto now = SDL_GetTicks();
+    if (mapView_.loaded()) { mainWindow_.redraw().request(); }
     const bool editorDue = splineWindow_ && splineWindow_->redraw().due(now);
     const bool edited = editorDue && drawEditor();
     if (edited || mainWindow_.redraw().due(now)) {
@@ -59,7 +60,7 @@ bool App::iterate() {
         // На платформах без поддержки SDL_HINT_MAIN_CALLBACK_RATE вызовы продолжаются и в покое.
         SDL_Delay(8);
     }
-    return mainWindow_.redraw().pending() || (splineWindow_ && splineWindow_->redraw().pending());
+    return mapView_.loading() || mainWindow_.redraw().pending() || (splineWindow_ && splineWindow_->redraw().pending());
 }
 
 VisualMap App::map() const {

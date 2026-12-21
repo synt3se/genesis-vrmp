@@ -1,6 +1,7 @@
 #include "render/map_view.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -144,17 +145,63 @@ bool MapView::setBackground(SDL_Renderer* renderer, const VisualMap& map, const 
 
 void MapView::updateCache() {
     if (!pending2D_) { return; }
-    const auto& request = *pending2D_;
-    if (cache_->configure(request.seed, request.spec.terrain, painted_.w ? &window_ : nullptr, kMapPadding,
-                          request.spec.populationDensity)) {
-        painted_ = {};
-        if (request.seed != window_.seed) {
-            window_ = {};
-            windowColors_ = {};
-            texture_.reset();
-        }
-    }
+    if (painting_.valid()) { (void)painting_.get(); }
+    ahead_.reset();
+    cache_->configure(*pending2D_);
+    if (!cache_->world().size.width) { painted_ = {}; }
     pending2D_.reset();
+}
+
+bool MapView::loading() const {
+    return cache_ && !threeD_ && (cache_->pending() || painting_.valid());
+}
+
+bool MapView::loaded() const {
+    if (!loading()) { return false; }
+    if (painting_.valid()) { return painting_.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
+    return cache_->ready();
+}
+
+MapView::Patch MapView::paintPatch(SDL_Rect bounds, const MapDisplay& display, int scale, bool downsampled,
+                                   PreviousImage previous, bool reuseGround) const {
+    Patch patch{};
+    patch.bounds = bounds;
+    const auto& window = cache_->world();
+    const MapRegion region{bounds.x - window.origin.x, bounds.y - window.origin.y, bounds.w, bounds.h};
+    patch.provisional = region.x < ScrollingWindow::padding || region.y < ScrollingWindow::padding ||
+                        region.x + region.width > window.size.width - ScrollingWindow::padding ||
+                        region.y + region.height > window.size.height - ScrollingWindow::padding;
+    const VisualMap map{window};
+    if (!reuseGround) {
+        patch.ground = display.activeLayer() == MapLayer::Water && scale > 1
+            ? waterBackground(paintMap(map, display, region), scale)
+            : paintTerrain(map, display, region, assets_, scale, previous);
+        if (!patch.ground.valid()) { return patch; }
+    }
+    const auto& ground = reuseGround ? windowColors_ : patch.ground;
+    const bool rivers = display.activeLayer() == MapLayer::Water ||
+        (display.activeLayer() == MapLayer::Terrain &&
+         (display.activeMode() == MapMode::Normal || display.climateOpacity < 1.f));
+    if (display.showResources() || display.showSettlements() || (rivers && !map.rivers.empty())) {
+        patch.overlay = ground;
+        if (display.showResources()) {
+            patch.resources = paintResources(patch.overlay, {bounds.w, bounds.h}, resourceMask(window, region));
+        }
+        paintRivers(patch.overlay, map, display, region, downsampled ? .71f : 0.f);
+        patch.settlements = paintSettlements(patch.overlay, map, display, region);
+    }
+    return patch;
+}
+
+bool MapView::publish(SDL_Renderer* renderer, Patch&& patch) {
+    const auto& ground = patch.ground.valid() ? patch.ground : windowColors_;
+    if (!upload(renderer, texture_, patch.overlay.valid() ? patch.overlay : ground)) { return false; }
+    if (patch.ground.valid()) { windowColors_ = std::move(patch.ground); }
+    labels2D_ = std::move(patch.resources);
+    settlementLabels2D_ = std::move(patch.settlements);
+    painted_ = patch.bounds;
+    provisional_ = patch.provisional;
+    return true;
 }
 
 bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
@@ -168,52 +215,70 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
     const int margin = std::min(kMargin, kMarginPixels / scale);
     const SDL_Rect next{visible.x - margin, visible.y - margin,
                         visible.w + 2 * margin, visible.h + 2 * margin};
-    PreviousImage previous;
-    const bool oversized = painted_.w > 2 * next.w || painted_.h > 2 * next.h;
-    if (scale != textureScale_ || oversized || visible.x <= painted_.x || visible.y <= painted_.y ||
-        visible.x + visible.w >= painted_.x + painted_.w ||
-        visible.y + visible.h >= painted_.y + painted_.h) {
-        const GridOrigin origin{next.x - kMapPadding, next.y - kMapPadding};
-        const GridSize size{next.w + 2 * kMapPadding, next.h + 2 * kMapPadding};
-        // При приближении новый участок с запасом часто уже целиком в окне.
-        // В этом случае достаточно заново отрисовать его в нужном масштабе.
-        const bool reuse = painted_.w && origin.x >= window_.origin.x && origin.y >= window_.origin.y &&
-            origin.x + size.width <= window_.origin.x + window_.size.width &&
-            origin.y + size.height <= window_.origin.y + window_.size.height &&
-            window_.size.width <= 2 * size.width && window_.size.height <= 2 * size.height;
-        if (!reuse && !cache_->assemble(origin, size, window_, kMapPadding)) { return false; }
-        if (!repaint_ && scale == textureScale_ && SDL_HasRectIntersection(&next, &painted_)) {
-            previous = {&windowColors_, (next.x - painted_.x) * scale, (next.y - painted_.y) * scale};
-        }
-        painted_ = next;
-        repaint_ = true;
-    }
-    // При уменьшении текстуры SDL может пропустить целый ряд пикселей ручья.
     const bool downsampled = scale == kGroundScale && camera_.zoom < scale;
-    if (!repaint_ && resources2D_ == display.showResources() && settlements2D_ == display.showSettlements() &&
-        downsampledStreams_ == downsampled) { return true; }
-    const MapRegion region{painted_.x - window_.origin.x, painted_.y - window_.origin.y, painted_.w, painted_.h};
-    const VisualMap map{window_};
-    if (repaint_) {
-        windowColors_ = display.activeLayer() == MapLayer::Water && scale > 1
-            ? waterBackground(paintMap(map, display, region), scale)
-            : paintTerrain(map, display, region, assets_, scale, previous);
-        if (!windowColors_.valid()) { return false; }
+    const bool sameStyle = !repaint_ && scale == textureScale_ && resources2D_ == display.showResources() &&
+        settlements2D_ == display.showSettlements() && downsampledStreams_ == downsampled;
+    const auto covers = [&](SDL_Rect bounds) {
+        return visible.x > bounds.x && visible.y > bounds.y &&
+               visible.x + visible.w < bounds.x + bounds.w && visible.y + visible.h < bounds.y + bounds.h;
+    };
+    // Не меняем окно, пока фоновая отрисовка читает его клетки.
+    if (painting_.valid()) {
+        if (sameStyle && covers(painted_) && !loaded()) { return true; }
+        ahead_ = painting_.get();
     }
-    // Храним исходную карту для прокрутки и мгновенного отключения подсветки.
-    labels2D_.clear();
-    settlementLabels2D_.clear();
-    if (display.showResources() || display.showSettlements() || (showRivers && !map.rivers.empty())) {
-        auto image = windowColors_;
-        if (display.showResources()) {
-            labels2D_ = paintResources(image, {region.width, region.height}, resourceMask(window_, region));
+    if (!sameStyle) { ahead_.reset(); }
+
+    // Размер рабочей области не должен меняться на клетку из-за дробного сдвига камеры.
+    const GridSize span{int(std::ceil(viewport_.w / camera_.zoom)) + 1 + 2 * margin,
+                        int(std::ceil(viewport_.h / camera_.zoom)) + 1 + 2 * margin};
+    const auto before = cache_->world().origin;
+    if (!cache_->prepare({next.x, next.y}, span)) { return false; }
+    const auto& world = cache_->world();
+    const bool moved = before != world.origin;
+    const auto loadedArea = [&](SDL_Rect bounds) {
+        return bounds.x >= world.origin.x + kSeaSpan && bounds.y >= world.origin.y + kSeaSpan &&
+               bounds.x + bounds.w <= world.origin.x + world.size.width - kSeaSpan &&
+               bounds.y + bounds.h <= world.origin.y + world.size.height - kSeaSpan;
+    };
+    if (ahead_ && ((moved && ahead_->provisional) || !loadedArea(ahead_->bounds))) { ahead_.reset(); }
+    const bool refresh = moved && provisional_;
+    const bool oversized = painted_.w > 2 * next.w || painted_.h > 2 * next.h;
+    const bool shift = scale != textureScale_ || oversized || !covers(painted_) || !loadedArea(painted_);
+    const auto overlap = [&](SDL_Rect bounds) -> PreviousImage {
+        if (repaint_ || scale != textureScale_ || !SDL_HasRectIntersection(&bounds, &painted_)) { return {}; }
+        return {&windowColors_, (bounds.x - painted_.x) * scale, (bounds.y - painted_.y) * scale};
+    };
+    if (!shift && sameStyle && !refresh) {
+        // Начинаем рисовать следующую текстуру, когда пройдена четверть запаса.
+        // Пока она готовится, камера свободно движется по предыдущей.
+        const int dx = next.x - painted_.x, dy = next.y - painted_.y;
+        const int travel = std::max(std::abs(dx), std::abs(dy));
+        if (travel >= margin / 4 && travel < margin) {
+            SDL_Rect target = next;
+            target.x = painted_.x + dx * margin / travel;
+            target.y = painted_.y + dy * margin / travel;
+            if (ahead_ && std::abs(ahead_->bounds.x - target.x) < margin / 2 &&
+                          std::abs(ahead_->bounds.y - target.y) < margin / 2) { return true; }
+            if (!loadedArea(target)) { return true; }
+            const auto previous = overlap(target);
+            ahead_.reset();
+            painting_ = std::async(std::launch::async, [this, target, display, scale, downsampled, previous] {
+                return paintPatch(target, display, scale, downsampled, previous, false);
+            });
         }
-        paintRivers(image, map, display, region, downsampled ? .71f : 0.f);
-        settlementLabels2D_ = paintSettlements(image, map, display, region);
-        if (!upload(renderer, texture_, image)) { return false; }
-    } else if (!upload(renderer, texture_, windowColors_)) {
-        return false;
+        return true;
     }
+
+    if (shift && ahead_ && covers(ahead_->bounds) && ahead_->ground.valid() && !oversized) {
+        if (!publish(renderer, std::move(*ahead_))) { return false; }
+    } else {
+        const auto bounds = shift ? next : painted_;
+        const bool reuse = !shift && !repaint_;
+        auto patch = paintPatch(bounds, display, scale, downsampled, overlap(bounds), reuse);
+        if ((!reuse && !patch.ground.valid()) || !publish(renderer, std::move(patch))) { return false; }
+    }
+    ahead_.reset();
     resources2D_ = display.showResources();
     settlements2D_ = display.showSettlements();
     downsampledStreams_ = downsampled;
@@ -223,7 +288,7 @@ bool MapView::prepareWindow(SDL_Renderer* renderer, const MapDisplay& display) {
 }
 
 VisualMap MapView::activeMap(const VisualMap& base) const {
-    return cache_ && !threeD_ ? VisualMap{window_} : base;
+    return cache_ && !threeD_ ? VisualMap{cache_->world()} : base;
 }
 
 bool MapView::prepareView(SDL_Renderer* renderer, const VisualMap& map, const MapDisplay& display) {
@@ -410,7 +475,8 @@ int32_t MapView::localIndex(std::optional<SDL_Point> cell) const {
     if (!cell) { return -1; }
     if (cache_ && !threeD_) {
         if (!SDL_PointInRect(&*cell, &painted_)) { return -1; }
-        return idx(cell->x - window_.origin.x, cell->y - window_.origin.y, window_.size.width);
+        const auto& window = cache_->world();
+        return idx(cell->x - window.origin.x, cell->y - window.origin.y, window.size.width);
     }
     return inBounds(cell->x, cell->y, colors_.width, colors_.height) ? idx(cell->x, cell->y, colors_.width) : -1;
 }
@@ -435,10 +501,7 @@ void MapView::drawMinimap(SDL_Renderer* renderer, const MapDisplay& display, con
         const bool needsNeighbors = layer == MapLayer::Terrain || layer == MapLayer::Water;
         if (cache_ && needsNeighbors) {
             updateCache();
-            const bool covered = painted_.w && window_.origin.x <= -kSeaSpan && window_.origin.y <= -kSeaSpan &&
-                window_.origin.x + window_.size.width >= colors_.width + kSeaSpan &&
-                window_.origin.y + window_.size.height >= colors_.height + kSeaSpan;
-            const World* start = covered ? &window_ : cache_->minimap({colors_.width, colors_.height});
+            const World* start = cache_->minimap({colors_.width, colors_.height});
             if (!start) { return; }
             const MapRegion crop{-start->origin.x, -start->origin.y, colors_.width, colors_.height};
             const VisualMap map{*start};

@@ -19,8 +19,8 @@ inline constexpr int32_t kMapPadding = kSeaSpan + 2 * kDistrictSide + 20;
 class TerrainCache {
 public:
     static constexpr int32_t tileSide = 64;
-    // До 47 × 47 блоков при максимальном отдалении с запасом для прокрутки и дорог.
-    static constexpr std::size_t defaultCapacity = 47 * 47;
+    // До 48 × 48 блоков при максимальном отдалении с запасом для прокрутки и дорог.
+    static constexpr std::size_t defaultCapacity = 48 * 48;
 
     explicit TerrainCache(std::size_t capacity = defaultCapacity);
     TerrainCache(const TerrainCache&) = delete;
@@ -50,6 +50,7 @@ private:
 
     const Terrain* tile(Key key);
 
+    RoadCache roads_;
     GenerationRequest request_;
     std::size_t capacity_;
     std::size_t generated_ = 0;

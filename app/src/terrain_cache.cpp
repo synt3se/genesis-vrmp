@@ -38,6 +38,7 @@ bool TerrainCache::configure(uint64_t seed, const TerrainSettings& settings, Wor
         updateWorldLayers(*window, before, {.terrain = settings, .populationDensity = populationDensity}, padding);
         rebuild = false;
     }
+    roads_.clear();
     request_.seed = seed;
     request_.spec.terrain = settings;
     request_.spec.populationDensity = populationDensity;
@@ -113,6 +114,7 @@ bool TerrainCache::assembleLandscape(GridOrigin origin, GridSize size, World& wo
     world.settlementSites.clear();
     world.settlements.clear();
     world.roads.clear();
+    world.supplies.clear();
     return true;
 }
 
@@ -137,7 +139,7 @@ bool TerrainCache::assemble(GridOrigin origin, GridSize size, World& world, int3
     if (!assembleLandscape(origin, size, world)) { return false; }
     world.populationDensity = request_.spec.populationDensity;
     placeSettlements(world);
-    buildRoads(world, true, padding);
+    buildRoads(world, true, padding, &roads_);
     return true;
 }
 
