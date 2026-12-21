@@ -17,7 +17,8 @@ public:
     static constexpr int padding = kMapPadding - kDistrictSide;
 
     void configure(const GenerationRequest& request);
-    bool prepare(GridOrigin origin, GridSize size);
+    // Для неподвижного кадра 3D сразу нужен полный запас для дорог.
+    bool prepare(GridOrigin origin, GridSize size, bool scrolling = true);
     [[nodiscard]] const World& world() const { return current_; }
     [[nodiscard]] bool pending() const { return next_.valid(); }
     [[nodiscard]] bool ready() const;

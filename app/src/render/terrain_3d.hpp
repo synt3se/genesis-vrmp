@@ -33,7 +33,12 @@ struct TerrainFrame {
     [[nodiscard]] int32_t pick(int x, int y) const;
 };
 
+// Текстура и маска рек должны иметь одинаковый масштаб даже при далёком обзоре.
+[[nodiscard]] int terrainScale3D(MapRegion region);
+
+// Пустая область открывает всю карту. Индексы в frame.cells остаются индексами исходной карты.
 TerrainFrame renderTerrain3D(const VisualMap& map, const PixelImage& colors, const MapDisplay& display,
-                             const OrbitCamera& camera, int width, int height, const PixelImage* ground = nullptr);
+                             const OrbitCamera& camera, int width, int height, const PixelImage* ground = nullptr,
+                             MapRegion region = {});
 
 } // namespace genesis

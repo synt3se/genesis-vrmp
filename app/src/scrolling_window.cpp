@@ -55,7 +55,9 @@ const World* ScrollingWindow::minimap(GridSize size) {
     return pending() ? nullptr : tiles_.minimap(size);
 }
 
-bool ScrollingWindow::prepare(GridOrigin origin, GridSize size) {
+bool ScrollingWindow::prepare(GridOrigin origin, GridSize size, bool scrolling) {
+    if (!scrolling && covers(current_, origin, size, padding)) { return true; }
+    const int required = scrolling ? kSeaSpan : padding;
     const auto previous = std::exchange(lastView_, origin);
     const GridSize span{extent(size.width), extent(size.height)};
     const GridOrigin target{alignOrigin(origin.x, size.width, span.width),
@@ -70,10 +72,11 @@ bool ScrollingWindow::prepare(GridOrigin origin, GridSize size) {
 
     // При быстрой прокрутке не ставим в очередь все промежуточные положения.
     // Если камера ушла дальше, можно использовать и перекрывающееся окно.
-    if (ready() || (pending() && !covers(current_, origin, size, kSeaSpan))) {
+    if (ready() || (pending() && !covers(current_, origin, size, required))) {
         World next = next_.get();
-        if (matches(next) || (!covers(current_, origin, size, padding) && covers(next, origin, size, kSeaSpan))) {
+        if (matches(next) || (!covers(current_, origin, size, padding) && covers(next, origin, size, required))) {
             install(std::move(next));
+            if (!scrolling) { return true; }
         } else {
             recent_.store(std::move(next), padding);
         }
@@ -84,7 +87,7 @@ bool ScrollingWindow::prepare(GridOrigin origin, GridSize size) {
         return true;
     }
     // Первый кадр и прыжок за пределы загруженной карты требуют нового участка.
-    if (!covers(current_, origin, size, kSeaSpan)) {
+    if (!covers(current_, origin, size, required)) {
         World next;
         if (!tiles_.assemble(target, span, next, padding)) { return false; }
         install(std::move(next));
