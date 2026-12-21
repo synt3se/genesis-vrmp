@@ -5,8 +5,10 @@
 #include <functional>
 #include <limits>
 #include <queue>
+#include <set>
 #include <span>
 #include <tuple>
+#include <utility>
 
 namespace genesis {
 namespace {
@@ -26,6 +28,10 @@ int price(Biome biome) {
     }
     return 0;
 }
+
+using RoadEdges = std::set<std::pair<int, int>>;
+// Стоимость строительства в единицах проезда по ровному лугу.
+constexpr int kBuildFactor = 3; // 1 - weak, 10 - use only built roads
 
 struct Tile {
     int32_t worldCell;
@@ -91,7 +97,8 @@ public:
         }
     }
 
-    int connect(std::vector<int>& network, std::span<const int> targets, Resource deposit = Resource::None) {
+    int connect(std::vector<int>& network, std::span<const int> targets,
+                Resource deposit = Resource::None, const RoadEdges* built = nullptr) {
         // A* с нижней оценкой по ровному лугу. Для месторождений неизвестно,
         // какая клетка выгоднее, поэтому используем Дейкстру (оценка 0).
         const auto estimate = [&](int cell) {
@@ -139,6 +146,18 @@ public:
 
                 int step = stepCost(cell, next, diagonal);
                 if (bridge >= 0) { step += 600 + stepCost(bridge, end, false); }
+                // По готовому участку платим только за проезд. Мост должен совпасть целиком.
+                if (built) {
+                    const auto paved = [&](int a, int b) {
+                        return built->contains(std::minmax(tiles_[a].worldCell, tiles_[b].worldCell));
+                    };
+                    const bool reuse = paved(cell, next) && (bridge < 0 || paved(next, end));
+                    if (reuse) {
+                        step = bridge >= 0 ? 200 : (diagonal ? 141 : 100);
+                    } else {
+                        step *= kBuildFactor;
+                    }
+                }
                 const int newCost = cost + step;
                 if (newCost >= trace_[end].cost) { continue; }
                 trace_[end] = {newCost, cell, bridge};
@@ -202,19 +221,37 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
             districts[idx(x / side, y / side, count.width)].push_back(idx(x % side, y % side, side));
         }
     }
-    // Поля окна нужны для выбора соседей, но дороги, целиком скрытые
-    // в них, можно не строить. Сам поиск всё равно видит весь район.
+    // Соседние районы за краем экрана могут влиять на видимые маршруты.
     const auto visible = [&](int x, int y) {
         const int x0 = left + x * side, y0 = top + y * side;
         return x0 + side > padding && x0 < world.size.width - padding &&
                y0 + side > padding && y0 < world.size.height - padding;
     };
-    for (int i = 0; i < count.area(); ++i) {
-        if (districts[i].empty()) { continue; }
+
+    RoadEdges built, eastWest;
+    const auto remember = [&](RoadEdges& edges, std::size_t first, bool show) {
+        for (auto r = first; r < world.roads.size(); ++r) {
+            const auto& cells = world.roads[r].cells;
+            for (std::size_t j = 1; j < cells.size(); ++j) {
+                edges.insert(std::minmax(cells[j - 1], cells[j]));
+            }
+        }
+        // Скрытые дороги влияют на соседей, но не попадают в отрисовку.
+        if (!show) { world.roads.resize(first); }
+    };
+
+    enum class Pass { Local, Across, South };
+    const auto plan = [&](int i, Pass pass) {
+        if (districts[i].empty()) { return; }
         const int x = cellX(i, count.width), y = cellY(i, count.width);
         const int offset = idx(left + x * side, top + y * side, world.size.width);
         const bool onScreen = visible(x, y);
-        if (onScreen) { Planner(world, offset, {side, side}).build(districts[i]); }
+        if (pass == Pass::Local) {
+            const auto first = world.roads.size();
+            Planner(world, offset, {side, side}).build(districts[i]);
+            remember(built, first, onScreen);
+            return;
+        }
 
         // На восток и в следующую строку — каждую пару проверяем ровно раз.
         const auto join = [&](int dx, int dy) {
@@ -229,7 +266,7 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
                     !districts[idx(x, y + dy, count.width)].empty()) { return; }
                 inView |= visible(x + dx, y) || visible(x, y + dy);
             }
-            if (!inView) { return; }
+            if (!inView && dy != 0) { return; }
             const int startX = dx < 0 ? side : 0;
             const int targetX = dx > 0 ? side : 0;
             const GridSize size{side * (1 + std::abs(dx)), side * (1 + dy)};
@@ -240,12 +277,25 @@ void buildRoads(World& world, bool scrolling, int32_t padding) {
             for (int c : neighbor) {
                 targets.push_back(idx(targetX + cellX(c, side), dy * side + cellY(c, side), size.width));
             }
-            Planner(world, offset - startX, size).connect(starts, targets);
+            const auto first = world.roads.size();
+            Planner(world, offset - startX, size).connect(starts, targets, Resource::None, &built);
+            if (dy == 0) { remember(eastWest, first, inView); }
         };
-        join(1, 0);
-        join(0, 1);
-        join(1, 1);
-        join(-1, 1);
+
+        if (pass == Pass::Across) {
+            join(1, 0);
+            join(1, 1);
+            join(-1, 1);
+        } else {
+            join(0, 1);
+        }
+    };
+
+    // Внутри прохода все маршруты видят одну и ту же сеть. Иначе при
+    // прокрутке состав уже построенных дорог зависел бы от границ окна.
+    for (Pass pass : {Pass::Local, Pass::Across, Pass::South}) {
+        if (pass == Pass::South) { built.merge(eastWest); }
+        for (int i = 0; i < count.area(); ++i) { plan(i, pass); }
     }
 }
 
